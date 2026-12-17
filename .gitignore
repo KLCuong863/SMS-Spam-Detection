@@ -21,6 +21,12 @@ data/*
 models/*
 !models/.gitkeep
 
+# Generated report images
+reports/*.png
+
+# Local notes
+prompt.md
+
 # Hydra / W&B outputs
 outputs/
 multirun/
