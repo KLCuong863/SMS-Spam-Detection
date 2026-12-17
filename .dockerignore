@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+venv
+data
+outputs
+multirun
+wandb
+reports
+tests
+**/__pycache__
+**/*.egg-info
+.pytest_cache
+.ruff_cache
+.env
+prompt.md

@@ -1,0 +1,74 @@
+# Nguyên tắc làm việc chung – SMS Spam Detection (IT5414)
+
+Áp dụng cho cả 4 thành viên. Đọc trước khi bắt đầu bất kỳ công việc nào.
+
+## 1. Quy trình nhánh và Pull Request
+
+- Mỗi người làm trên nhánh riêng:
+  - `feat/cuong-env`
+  - `feat/bac-data-train`
+  - `feat/anh-api-docker`
+  - `feat/huy-test-ci`
+- Không push trực tiếp vào `main`. Mọi thay đổi đi qua Pull Request.
+- PR cần:
+  - ít nhất 1 approval từ thành viên khác,
+  - CI xanh (job `test` và `docker` đều pass),
+  - không còn conversation chưa resolve.
+- Pull `main` ít nhất mỗi ngày một lần để tránh conflict.
+
+## 2. Trước khi mở PR
+
+Chạy trên máy local:
+
+```bash
+ruff check .
+ruff format --check .
+pytest -v
+```
+
+Không mở PR nếu một trong ba lệnh trên không pass.
+
+## 3. Quy ước commit
+
+- Commit nhỏ, mỗi commit là một việc logic.
+- Message tiếng Anh, ngắn gọn, động từ ở đầu:
+  - `add stratified split in data.py`
+  - `fix empty text validation in api`
+- Không commit với message chung chung như `update`, `fix bug`.
+
+## 4. Không được commit
+
+- Dữ liệu thô: `data/`
+- Model đã train: `models/`
+- Kết quả Hydra: `outputs/`
+- Biến môi trường và key: `.env`, file chứa `WANDB_API_KEY`
+
+Nếu lỡ commit file nhạy cảm, báo nhóm ngay. Không tự ý force push lên `main`.
+
+## 5. Hợp đồng giao diện giữa các module
+
+Để làm song song, cả nhóm dùng đúng các tên hàm và cấu trúc dữ liệu dưới đây. Ai muốn thay đổi phải báo nhóm trước khi sửa.
+
+| Module | Hàm / cấu trúc | Đầu vào → Đầu ra |
+|---|---|---|
+| `data.py` | `download(raw_dir)` | → đường dẫn `data/raw/SMSSpamCollection` |
+| `data.py` | `load_data(path)` | → DataFrame, cột `label` (`ham`/`spam`), `text` |
+| `data.py` | `split(df, test_size, seed)` | → `(train_df, test_df)`, stratified theo `label` |
+| `model.py` | `build_pipeline(name, cfg)` | `name` ∈ {`logreg`, `naive_bayes`} → `sklearn.Pipeline` |
+| `evaluate.py` | `evaluate(y_true, y_pred, y_proba)` | → dict: `precision`, `recall`, `f1` (lớp spam), `accuracy`, `confusion_matrix` |
+| `train.py` | lưu `models/model.joblib` | dict `{"pipeline", "model_name", "threshold"}` |
+| `api.py` | `POST /predict` | `{"text": str}` → `{"label", "spam_probability", "model_name"}` |
+
+## 6. Số liệu chuẩn để đối chiếu
+
+Seed 42, tập test 1.115 mẫu:
+
+- Logistic Regression: F1 (spam) = 0,9437; precision = 0,9926; recall = 0,8993.
+- Naive Bayes: F1 (spam) = 0,9333.
+
+Nếu máy bạn ra số khác, kiểm tra lại seed, phiên bản thư viện và cách chia dữ liệu trước khi báo lỗi.
+
+## 7. Giao tiếp
+
+- Báo nhóm ngay khi CI đỏ hoặc bị chặn bởi phần của người khác.
+- Thay đổi hợp đồng giao diện: báo trước trong nhóm, cập nhật bảng ở mục 5.

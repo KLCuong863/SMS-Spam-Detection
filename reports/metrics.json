@@ -1,0 +1,69 @@
+{
+  "timestamp": "2026-12-17T14:54:33+00:00",
+  "seed": 42,
+  "n_train": 4459,
+  "n_test": 1115,
+  "serve_model": "logreg",
+  "config": {
+    "seed": 42,
+    "data": {
+      "url": "https://archive.ics.uci.edu/static/public/228/sms+spam+collection.zip",
+      "raw_dir": "data/raw",
+      "file_name": "SMSSpamCollection",
+      "test_size": 0.2
+    },
+    "features": {
+      "max_features": 5000,
+      "ngram_range": [
+        1,
+        2
+      ],
+      "lowercase": true,
+      "sublinear_tf": true
+    },
+    "models": {
+      "logreg": {
+        "C": 10.0,
+        "max_iter": 1000
+      },
+      "naive_bayes": {
+        "alpha": 0.1
+      }
+    },
+    "train": {
+      "models_to_train": [
+        "logreg",
+        "naive_bayes"
+      ],
+      "serve_model": "logreg",
+      "threshold": 0.5
+    },
+    "paths": {
+      "models_dir": "models",
+      "model_file": "model.joblib",
+      "reports_dir": "reports"
+    },
+    "wandb": {
+      "enabled": false,
+      "project": "sms-spam-detection"
+    }
+  },
+  "results": {
+    "logreg": {
+      "precision_spam": 0.9925925925925926,
+      "recall_spam": 0.8993288590604027,
+      "f1_spam": 0.9436619718309859,
+      "accuracy": 0.9856502242152466,
+      "threshold": 0.5,
+      "n_test": 1115
+    },
+    "naive_bayes": {
+      "precision_spam": 0.9779411764705882,
+      "recall_spam": 0.8926174496644296,
+      "f1_spam": 0.9333333333333333,
+      "accuracy": 0.9829596412556054,
+      "threshold": 0.5,
+      "n_test": 1115
+    }
+  }
+}
