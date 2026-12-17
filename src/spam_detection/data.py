@@ -19,16 +19,15 @@ DEFAULT_RAW_DIR = "data/raw"
 DEFAULT_FILE_NAME = "SMSSpamCollection"
 
 
-def download_data(
-    url: str = DEFAULT_URL,
+def download(
     raw_dir: str | Path = DEFAULT_RAW_DIR,
+    url: str = DEFAULT_URL,
     file_name: str = DEFAULT_FILE_NAME,
     force: bool = False,
 ) -> Path:
-    """Download the zip archive from UCI and extract the data file.
+    """Download the zip archive from UCI and extract ``SMSSpamCollection``.
 
-    Returns the path of the extracted ``SMSSpamCollection`` file. Skips the
-    download if the file already exists (unless ``force=True``).
+    Skips downloading if the target file already exists (unless ``force=True``).
     """
     raw_dir = Path(raw_dir)
     target = raw_dir / file_name
@@ -75,22 +74,24 @@ def load_data(path: str | Path) -> pd.DataFrame:
     return df
 
 
-def split_data(
-    df: pd.DataFrame, test_size: float, random_state: int
-) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series]:
-    """Stratified train/test split. Returns ``X_train, X_test, y_train, y_test``."""
-    return train_test_split(
-        df["text"],
-        df["label"],
+def split(
+    df: pd.DataFrame,
+    test_size: float = 0.2,
+    seed: int = 42,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Stratified train/test split returning ``(train_df, test_df)``."""
+    train_df, test_df = train_test_split(
+        df,
         test_size=test_size,
-        random_state=random_state,
+        random_state=seed,
         stratify=df["label"],
     )
+    return train_df, test_df
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    path = download_data()
+    path = download()
     data = load_data(path)
     print(f"Loaded {len(data)} rows from {path}")
     print(data["label"].value_counts(normalize=True).round(4).to_string())

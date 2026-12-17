@@ -17,17 +17,15 @@ from pathlib import Path
 
 import hydra
 import joblib
+import numpy as np
 from omegaconf import DictConfig, OmegaConf
 
-from spam_detection.data import download_data, load_data, split_data
-from spam_detection.evaluate import evaluate, save_confusion_matrix
+from spam_detection import LABELS, POSITIVE_LABEL
+from spam_detection.data import download, load_data, split
+from spam_detection.evaluate import evaluate, save_confusion_matrix, spam_proba
 from spam_detection.model import build_pipeline
 
 logger = logging.getLogger(__name__)
-
-# Config dir is resolved from the current working directory (run from repo root),
-# so it also works when the package is installed (e.g. inside Docker).
-CONFIG_DIR = os.environ.get("SPAM_CONFIG_DIR", str(Path.cwd() / "conf"))
 
 
 def _abs(path: str) -> Path:
@@ -35,15 +33,21 @@ def _abs(path: str) -> Path:
 
 
 def _init_wandb(cfg: DictConfig):
-    """Return a wandb run if enabled and available, otherwise ``None``."""
-    if not cfg.wandb.enabled or not os.environ.get("WANDB_API_KEY"):
+    """Initialize Weights & Biases if enabled; warn and continue on failure."""
+    if not cfg.wandb.enabled:
+        return None
+    if not os.environ.get("WANDB_API_KEY"):
+        logger.warning("wandb.enabled=true but WANDB_API_KEY is not set; skipping W&B logging.")
         return None
     try:
         import wandb
     except ImportError:
-        logger.warning("wandb is not installed, falling back to file logging.")
+        logger.warning("wandb is not installed; skipping W&B logging.")
         return None
-    return wandb.init(project=cfg.wandb.project, config=OmegaConf.to_container(cfg, resolve=True))
+    return wandb.init(
+        project=cfg.wandb.get("project", "sms-spam-detection"),
+        config=OmegaConf.to_container(cfg, resolve=True),
+    )
 
 
 def _append_history(path: Path, row: dict) -> None:
@@ -56,10 +60,14 @@ def _append_history(path: Path, row: dict) -> None:
 
 
 def run(cfg: DictConfig) -> dict:
-    data_path = download_data(cfg.data.url, _abs(cfg.data.raw_dir), cfg.data.file_name)
+    data_path = download(
+        raw_dir=_abs(cfg.data.raw_dir),
+        url=cfg.data.url,
+        file_name=cfg.data.file_name,
+    )
     df = load_data(data_path)
-    X_train, X_test, y_train, y_test = split_data(df, cfg.data.test_size, cfg.seed)
-    logger.info("Train: %d rows, test: %d rows", len(X_train), len(X_test))
+    train_df, test_df = split(df, test_size=cfg.test_size, seed=cfg.seed)
+    logger.info("Train: %d rows, test: %d rows", len(train_df), len(test_df))
 
     reports_dir = _abs(cfg.paths.reports_dir)
     models_dir = _abs(cfg.paths.models_dir)
@@ -68,49 +76,78 @@ def run(cfg: DictConfig) -> dict:
 
     wandb_run = _init_wandb(cfg)
     timestamp = datetime.now(UTC).isoformat(timespec="seconds")
-    threshold = float(cfg.train.threshold)
+    threshold = float(cfg.threshold)
     results: dict[str, dict] = {}
     pipelines = {}
 
-    for name in cfg.train.models_to_train:
-        pipeline = build_pipeline(
-            name,
-            OmegaConf.to_container(cfg.features, resolve=True),
-            OmegaConf.to_container(cfg.models[name], resolve=True),
-            cfg.seed,
+    for name in cfg.models:
+        pipeline = build_pipeline(name, cfg)
+        pipeline.fit(train_df["text"], train_df["label"])
+
+        y_proba = spam_proba(pipeline, test_df["text"].tolist())
+        y_pred = np.where(y_proba >= threshold, POSITIVE_LABEL, LABELS[0])
+        metrics = evaluate(test_df["label"], y_pred, y_proba)
+
+        save_confusion_matrix(
+            metrics["confusion_matrix"],
+            reports_dir / f"confusion_matrix_{name}.csv",
         )
-        pipeline.fit(X_train, y_train)  # TF-IDF fit on train only
-        metrics, cm_df = evaluate(pipeline, X_test, y_test, threshold)
-        save_confusion_matrix(cm_df, reports_dir / f"confusion_matrix_{name}.csv")
-        results[name] = metrics
+        results[name] = {
+            "precision_spam": metrics["precision"],
+            "recall_spam": metrics["recall"],
+            "f1_spam": metrics["f1"],
+            "accuracy": metrics["accuracy"],
+            "threshold": threshold,
+            "n_test": int(len(test_df)),
+            "confusion_matrix": metrics["confusion_matrix"],
+        }
         pipelines[name] = pipeline
-        logger.info("%s: %s", name, json.dumps(metrics))
-        logger.info("Confusion matrix (%s):\n%s", name, cm_df.to_string())
+        logger.info("%s: %s", name, json.dumps(results[name]))
 
         _append_history(
             reports_dir / "metrics_history.csv",
-            {"timestamp": timestamp, "model": name, "seed": cfg.seed, **metrics},
+            {
+                "timestamp": timestamp,
+                "model": name,
+                "seed": cfg.seed,
+                "precision_spam": metrics["precision"],
+                "recall_spam": metrics["recall"],
+                "f1_spam": metrics["f1"],
+                "accuracy": metrics["accuracy"],
+                "threshold": threshold,
+                "n_test": int(len(test_df)),
+            },
         )
         if wandb_run is not None:
-            wandb_run.log({f"{name}/{k}": v for k, v in metrics.items()})
+            wandb_run.log(
+                {
+                    f"{name}/precision_spam": metrics["precision"],
+                    f"{name}/recall_spam": metrics["recall"],
+                    f"{name}/f1_spam": metrics["f1"],
+                    f"{name}/accuracy": metrics["accuracy"],
+                }
+            )
 
     summary = {
         "timestamp": timestamp,
         "seed": cfg.seed,
-        "n_train": int(len(X_train)),
-        "n_test": int(len(X_test)),
+        "n_train": int(len(train_df)),
+        "n_test": int(len(test_df)),
         "serve_model": cfg.train.serve_model,
         "config": OmegaConf.to_container(cfg, resolve=True),
         "results": results,
     }
-    (reports_dir / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    (reports_dir / "metrics.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+    )
 
     serve = cfg.train.serve_model
     if serve not in pipelines:
-        raise ValueError(f"serve_model '{serve}' is not in models_to_train")
+        raise ValueError(f"serve_model '{serve}' is not in configured models {list(pipelines)}")
     model_path = models_dir / cfg.paths.model_file
     joblib.dump(
-        {"pipeline": pipelines[serve], "model_name": serve, "threshold": threshold}, model_path
+        {"pipeline": pipelines[serve], "model_name": serve, "threshold": threshold},
+        model_path,
     )
     logger.info("Saved %s model to %s", serve, model_path)
 
@@ -119,7 +156,7 @@ def run(cfg: DictConfig) -> dict:
     return results
 
 
-@hydra.main(version_base=None, config_path=CONFIG_DIR, config_name="config")
+@hydra.main(config_path="../../conf", config_name="config", version_base=None)
 def main(cfg: DictConfig) -> None:
     run(cfg)
 
