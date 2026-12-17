@@ -21,6 +21,19 @@ data/*
 models/*
 !models/.gitkeep
 
+# Generated report images
+reports/*.png
+
+# Local notes & private AI agent context (LOCAL ONLY)
+prompt.md
+PROJECT_STATE.md
+AGENT_HANDOFF*.md
+*_HANDOFF.md
+.agent_context/
+.ai-context/
+.private-agent/
+.agents/skills.json
+
 # Hydra / W&B outputs
 outputs/
 multirun/
@@ -29,3 +42,5 @@ wandb/
 # IDE
 .vscode/
 .idea/
+
+agents_rules.md

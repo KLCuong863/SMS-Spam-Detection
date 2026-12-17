@@ -1,6 +1,5 @@
 # SMS Spam Detection – MLOps (IT5414)
 
-[![CI](https://github.com/KLCuong863/SMS-Spam-Detection/actions/workflows/ci.yaml/badge.svg)](https://github.com/KLCuong863/SMS-Spam-Detection/actions/workflows/ci.yaml)
 
 Repository: https://github.com/KLCuong863/SMS-Spam-Detection
 
@@ -104,9 +103,17 @@ python -m venv .venv
 # Windows:     .venv\Scripts\activate
 pip install -r requirements.txt
 pip install -e .
+python -c "import spam_detection"   # kiểm tra package đã cài
 ```
 
-(Tùy chọn) cài pre-commit hook: `pre-commit install`
+**Pre-commit hook** (chạy ruff + các hook cơ bản trước mỗi commit):
+
+```bash
+pre-commit install
+pre-commit run --all-files
+```
+
+Quy trình nhánh, Pull Request và quy ước commit: xem [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### 2. Tải dữ liệu
 
@@ -185,6 +192,8 @@ PowerShell (Windows): thay `$(pwd)` bằng `${PWD}`.
 ├── .github/workflows/ci.yaml     # CI: ruff, pytest, train, docker build + smoke test
 ├── .pre-commit-config.yaml       # ruff (lint + format) + hook cơ bản
 ├── .gitignore / .dockerignore
+├── CONTRIBUTING.md               # quy trình nhánh, PR, commit
+├── works/                        # phân công công việc từng thành viên
 ├── conf/config.yaml              # toàn bộ siêu tham số (Hydra)
 ├── data/                         # dữ liệu thô (không commit)
 ├── models/                       # model.joblib sau khi train (không commit)
@@ -209,4 +218,4 @@ PowerShell (Windows): thay `$(pwd)` bằng `${PWD}`.
 
 ## Trạng thái CI
 
-Workflow `CI` (`.github/workflows/ci.yaml`) chạy tự động khi push hoặc mở pull request vào nhánh `main`. Trạng thái hiển thị ở badge đầu README và tab **Actions** của repo. Kết quả train trên CI được upload thành artifact `reports`.
+Workflow `CI` (`.github/workflows/ci.yaml`) chạy tự động khi push hoặc mở pull request vào nhánh `main`. Trạng thái xem ở tab **Actions** của repo. Kết quả train trên CI được upload thành artifact `reports`.
