@@ -22,7 +22,12 @@ from omegaconf import DictConfig, OmegaConf
 
 from spam_detection import LABELS, POSITIVE_LABEL
 from spam_detection.data import download, load_data, split
-from spam_detection.evaluate import evaluate, save_confusion_matrix, spam_proba
+from spam_detection.evaluate import (
+    evaluate,
+    save_confusion_matrix,
+    save_evaluation_report,
+    spam_proba,
+)
 from spam_detection.model import build_pipeline
 
 logger = logging.getLogger(__name__)
@@ -51,9 +56,24 @@ def _init_wandb(cfg: DictConfig):
 
 
 def _append_history(path: Path, row: dict) -> None:
+    fieldnames = list(row.keys())
+    if path.exists():
+        with path.open("r", newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            existing_fields = list(reader.fieldnames or [])
+            existing_rows = list(reader) if existing_fields != fieldnames else None
+        if existing_rows is not None:
+            merged_fields = existing_fields + [k for k in fieldnames if k not in existing_fields]
+            with path.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=merged_fields)
+                writer.writeheader()
+                writer.writerows(existing_rows)
+                writer.writerow(row)
+            return
+
     write_header = not path.exists()
     with path.open("a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(row.keys()))
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
         if write_header:
             writer.writeheader()
         writer.writerow(row)
@@ -96,6 +116,10 @@ def run(cfg: DictConfig) -> dict:
             "precision_spam": metrics["precision"],
             "recall_spam": metrics["recall"],
             "f1_spam": metrics["f1"],
+            "specificity": metrics["specificity"],
+            "roc_auc": metrics["roc_auc"],
+            "pr_auc": metrics["pr_auc"],
+            "log_loss": metrics["log_loss"],
             "accuracy": metrics["accuracy"],
             "threshold": threshold,
             "n_test": int(len(test_df)),
@@ -113,20 +137,27 @@ def run(cfg: DictConfig) -> dict:
                 "precision_spam": metrics["precision"],
                 "recall_spam": metrics["recall"],
                 "f1_spam": metrics["f1"],
+                "specificity": metrics["specificity"],
+                "roc_auc": metrics["roc_auc"],
+                "pr_auc": metrics["pr_auc"],
+                "log_loss": metrics["log_loss"],
                 "accuracy": metrics["accuracy"],
                 "threshold": threshold,
                 "n_test": int(len(test_df)),
             },
         )
         if wandb_run is not None:
-            wandb_run.log(
-                {
-                    f"{name}/precision_spam": metrics["precision"],
-                    f"{name}/recall_spam": metrics["recall"],
-                    f"{name}/f1_spam": metrics["f1"],
-                    f"{name}/accuracy": metrics["accuracy"],
-                }
-            )
+            wandb_payload = {
+                f"{name}/precision_spam": metrics["precision"],
+                f"{name}/recall_spam": metrics["recall"],
+                f"{name}/f1_spam": metrics["f1"],
+                f"{name}/specificity": metrics["specificity"],
+                f"{name}/accuracy": metrics["accuracy"],
+            }
+            for key in ("roc_auc", "pr_auc", "log_loss"):
+                if metrics[key] is not None:
+                    wandb_payload[f"{name}/{key}"] = metrics[key]
+            wandb_run.log(wandb_payload)
 
     summary = {
         "timestamp": timestamp,
@@ -140,6 +171,8 @@ def run(cfg: DictConfig) -> dict:
     (reports_dir / "metrics.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
+    report_path = save_evaluation_report(summary, reports_dir / "evaluation_report.md")
+    logger.info("Saved evaluation report to %s", report_path)
 
     serve = cfg.train.serve_model
     if serve not in pipelines:

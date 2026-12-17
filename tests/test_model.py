@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from spam_detection.data import split
-from spam_detection.evaluate import evaluate, spam_proba
+from spam_detection.evaluate import evaluate, save_evaluation_report, spam_proba
 from spam_detection.model import build_pipeline
 
 
@@ -28,10 +28,63 @@ def test_evaluate_returns_expected_dict(small_df, cfg):
     y_pred = np.where(y_proba >= cfg.threshold, "spam", "ham")
 
     metrics = evaluate(test_df["label"], y_pred, y_proba)
-    assert set(metrics) == {"precision", "recall", "f1", "accuracy", "confusion_matrix"}
-    for key in ("precision", "recall", "f1", "accuracy"):
+    assert set(metrics) == {
+        "precision",
+        "recall",
+        "f1",
+        "specificity",
+        "accuracy",
+        "roc_auc",
+        "pr_auc",
+        "log_loss",
+        "confusion_matrix",
+    }
+    for key in ("precision", "recall", "f1", "specificity", "accuracy", "roc_auc", "pr_auc"):
         assert 0.0 <= metrics[key] <= 1.0
+    assert metrics["log_loss"] >= 0.0
     assert np.sum(metrics["confusion_matrix"]) == len(test_df)
+
+
+def test_evaluate_without_proba_sets_prob_metrics_none(small_df, cfg):
+    train_df, test_df = split(small_df, test_size=cfg.test_size, seed=cfg.seed)
+    pipe = build_pipeline("logreg", cfg).fit(train_df["text"], train_df["label"])
+    y_pred = pipe.predict(test_df["text"])
+
+    metrics = evaluate(test_df["label"], y_pred)
+    assert metrics["roc_auc"] is None
+    assert metrics["pr_auc"] is None
+    assert metrics["log_loss"] is None
+
+
+def test_save_evaluation_report_writes_markdown(tmp_path):
+    summary = {
+        "timestamp": "2026-12-18T00:00:00+00:00",
+        "seed": 42,
+        "n_train": 80,
+        "n_test": 20,
+        "serve_model": "logreg",
+        "results": {
+            "logreg": {
+                "precision_spam": 0.95,
+                "recall_spam": 0.90,
+                "f1_spam": 0.9243,
+                "specificity": 0.99,
+                "roc_auc": 0.98,
+                "pr_auc": 0.96,
+                "log_loss": 0.12,
+                "accuracy": 0.97,
+                "threshold": 0.5,
+                "confusion_matrix": [[17, 0], [1, 2]],
+            }
+        },
+    }
+    report_path = save_evaluation_report(summary, tmp_path / "evaluation_report.md")
+    assert report_path.exists()
+    content = report_path.read_text(encoding="utf-8")
+    assert "# Evaluation Report" in content
+    assert "`logreg`" in content
+    assert "0.9243" in content
+    assert "| `logreg` | 17 | 0 | 1 | 2 |" in content
 
 
 def test_unknown_model_raises(cfg):
