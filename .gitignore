@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Env / secrets
+.env
+.env.*
+
+# Data (do not commit raw data)
+data/*
+!data/.gitkeep
+
+# Model artifacts
+models/*
+!models/.gitkeep
+
+# Hydra / W&B outputs
+outputs/
+multirun/
+wandb/
+
+# IDE
+.vscode/
+.idea/
