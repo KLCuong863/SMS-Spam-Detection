@@ -1,22 +1,19 @@
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    MODEL_PATH=/app/models/model.joblib
+    PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
 # Install dependencies first to leverage Docker layer cache
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy source code, config and the trained model
 COPY pyproject.toml .
-COPY src/ src/
-COPY conf/ conf/
-RUN pip install --no-deps .
-COPY models/ models/
+COPY src/ ./src/
+COPY conf/ ./conf/
+COPY models/ ./models/
+RUN pip install --no-cache-dir --no-deps -e .
 
 EXPOSE 8000
 
