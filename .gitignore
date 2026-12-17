@@ -31,6 +31,8 @@ AGENT_HANDOFF*.md
 *_HANDOFF.md
 .agent_context/
 .ai-context/
+.private-agent/
+.agents/skills.json
 
 # Hydra / W&B outputs
 outputs/
@@ -40,3 +42,5 @@ wandb/
 # IDE
 .vscode/
 .idea/
+
+agents_rules.md
