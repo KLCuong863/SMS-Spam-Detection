@@ -1,4 +1,4 @@
-"""Evaluation utilities: precision / recall / F1 for the spam class, confusion matrix."""
+"""Evaluation utilities: precision, recall, F1 (spam class) and confusion matrix."""
 
 from __future__ import annotations
 
@@ -24,33 +24,26 @@ def spam_proba(pipeline, texts: Sequence[str]) -> np.ndarray:
     return pipeline.predict_proba(texts)[:, classes.index(POSITIVE_LABEL)]
 
 
-def predict_with_threshold(pipeline, texts: Sequence[str], threshold: float) -> np.ndarray:
-    proba = spam_proba(pipeline, texts)
-    return np.where(proba >= threshold, POSITIVE_LABEL, "ham")
-
-
-def evaluate(pipeline, X_test, y_test, threshold: float = 0.5) -> tuple[dict, pd.DataFrame]:
-    """Compute metrics on the test set. Accuracy is reported for reference only."""
-    y_pred = predict_with_threshold(pipeline, list(X_test), threshold)
-    metrics = {
-        "precision_spam": float(precision_score(y_test, y_pred, pos_label=POSITIVE_LABEL)),
-        "recall_spam": float(recall_score(y_test, y_pred, pos_label=POSITIVE_LABEL)),
-        "f1_spam": float(f1_score(y_test, y_pred, pos_label=POSITIVE_LABEL)),
-        "accuracy": float(accuracy_score(y_test, y_pred)),
-        "threshold": float(threshold),
-        "n_test": int(len(y_test)),
+def evaluate(y_true, y_pred, y_proba=None) -> dict:
+    """Compute metrics for the spam class and confusion matrix (no console output)."""
+    cm = confusion_matrix(y_true, y_pred, labels=list(LABELS))
+    return {
+        "precision": float(precision_score(y_true, y_pred, pos_label=POSITIVE_LABEL)),
+        "recall": float(recall_score(y_true, y_pred, pos_label=POSITIVE_LABEL)),
+        "f1": float(f1_score(y_true, y_pred, pos_label=POSITIVE_LABEL)),
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "confusion_matrix": cm.tolist(),
     }
-    cm = confusion_matrix(y_test, y_pred, labels=list(LABELS))
+
+
+def save_confusion_matrix(cm: Sequence[Sequence[int]], path: str | Path) -> Path:
+    """Save a 2x2 confusion matrix to CSV with labelled rows and columns."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     cm_df = pd.DataFrame(
         cm,
         index=[f"true_{lbl}" for lbl in LABELS],
         columns=[f"pred_{lbl}" for lbl in LABELS],
     )
-    return metrics, cm_df
-
-
-def save_confusion_matrix(cm_df: pd.DataFrame, path: str | Path) -> Path:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     cm_df.to_csv(path)
     return path

@@ -1,6 +1,5 @@
 import pytest
 from fastapi.testclient import TestClient
-from omegaconf import OmegaConf
 
 from spam_detection.api import app, get_artifact
 from spam_detection.model import build_pipeline
@@ -8,14 +7,9 @@ from spam_detection.model import build_pipeline
 
 @pytest.fixture(scope="module")
 def client(cfg, splits):
-    X_train, _, y_train, _ = splits
-    pipe = build_pipeline(
-        "logreg",
-        OmegaConf.to_container(cfg.features),
-        OmegaConf.to_container(cfg.models.logreg),
-        cfg.seed,
-    ).fit(X_train, y_train)
-    artifact = {"pipeline": pipe, "model_name": "logreg", "threshold": cfg.train.threshold}
+    train_df, _ = splits
+    pipe = build_pipeline("logreg", cfg).fit(train_df["text"], train_df["label"])
+    artifact = {"pipeline": pipe, "model_name": "logreg", "threshold": cfg.threshold}
     app.dependency_overrides[get_artifact] = lambda: artifact
     yield TestClient(app)
     app.dependency_overrides.clear()
