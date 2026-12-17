@@ -1,19 +1,26 @@
-"""FastAPI service: ``POST /predict`` returns the predicted label and P(spam)."""
+"""FastAPI service: ``GET /health`` and ``POST /predict`` for SMS spam detection."""
 
 from __future__ import annotations
 
 import os
-from functools import lru_cache
-from typing import Annotated, Literal
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
 
 import joblib
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field, field_validator
 
 from spam_detection import __version__
 from spam_detection.evaluate import spam_proba
 
 DEFAULT_MODEL_PATH = "models/model.joblib"
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    model_name: str
 
 
 class PredictRequest(BaseModel):
@@ -33,35 +40,38 @@ class PredictResponse(BaseModel):
     model_name: str
 
 
-@lru_cache(maxsize=1)
-def load_artifact() -> dict:
-    path = os.environ.get("MODEL_PATH", DEFAULT_MODEL_PATH)
-    if not os.path.exists(path):
-        raise FileNotFoundError(
-            f"Model not found at '{path}'. Train it first: python -m spam_detection.train"
+def _resolve_model_path() -> Path:
+    return Path(os.environ.get("MODEL_PATH", DEFAULT_MODEL_PATH))
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Load the trained model artifact once at startup into ``app.state``."""
+    model_path = _resolve_model_path()
+    if not model_path.exists():
+        raise RuntimeError(
+            f"Chưa có {model_path}, hãy chạy `python -m spam_detection.train` trước."
         )
-    return joblib.load(path)
+    app.state.artifact = joblib.load(model_path)
+    yield
 
 
-def get_artifact() -> dict:
-    try:
-        return load_artifact()
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+app = FastAPI(title="SMS Spam Detection API", version=__version__, lifespan=lifespan)
 
 
-ArtifactDep = Annotated[dict, Depends(get_artifact)]
-
-app = FastAPI(title="SMS Spam Detection API", version=__version__)
-
-
-@app.get("/health")
-def health() -> dict:
-    return {"status": "ok"}
+@app.get("/health", response_model=HealthResponse)
+def health(request: Request) -> HealthResponse:
+    artifact = request.app.state.artifact
+    return HealthResponse(status="ok", model_name=artifact["model_name"])
 
 
 @app.post("/predict", response_model=PredictResponse)
-def predict(req: PredictRequest, artifact: ArtifactDep) -> PredictResponse:
+def predict(req: PredictRequest, request: Request) -> PredictResponse:
+    artifact = request.app.state.artifact
     proba = float(spam_proba(artifact["pipeline"], [req.text])[0])
     label = "spam" if proba >= artifact["threshold"] else "ham"
-    return PredictResponse(label=label, spam_probability=proba, model_name=artifact["model_name"])
+    return PredictResponse(
+        label=label,
+        spam_probability=round(proba, 4),
+        model_name=artifact["model_name"],
+    )
