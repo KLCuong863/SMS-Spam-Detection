@@ -24,8 +24,13 @@ models/*
 # Generated report images
 reports/*.png
 
-# Local notes
+# Local notes & private AI agent context (LOCAL ONLY)
 prompt.md
+PROJECT_STATE.md
+AGENT_HANDOFF*.md
+*_HANDOFF.md
+.agent_context/
+.ai-context/
 
 # Hydra / W&B outputs
 outputs/
