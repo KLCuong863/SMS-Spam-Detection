@@ -1,5 +1,7 @@
 import pytest
 
+from spam_detection.data import split
+
 EXPECTED_ROWS = 5574
 
 
@@ -19,17 +21,15 @@ def test_spam_ratio_is_about_13_percent(df):
 
 
 def test_split_sizes_and_stratification(splits, df, cfg):
-    X_train, X_test, y_train, y_test = splits
-    assert len(X_train) + len(X_test) == len(df)
-    assert len(X_test) == pytest.approx(len(df) * cfg.data.test_size, abs=1)
-    train_ratio = (y_train == "spam").mean()
-    test_ratio = (y_test == "spam").mean()
+    train_df, test_df = splits
+    assert len(train_df) + len(test_df) == len(df)
+    assert len(test_df) == pytest.approx(len(df) * cfg.test_size, abs=1)
+    train_ratio = (train_df["label"] == "spam").mean()
+    test_ratio = (test_df["label"] == "spam").mean()
     assert abs(train_ratio - test_ratio) < 0.01
 
 
 def test_split_is_reproducible(df, cfg):
-    from spam_detection.data import split_data
-
-    a = split_data(df, cfg.data.test_size, cfg.seed)
-    b = split_data(df, cfg.data.test_size, cfg.seed)
-    assert a[0].index.equals(b[0].index)
+    a_train, _ = split(df, cfg.test_size, cfg.seed)
+    b_train, _ = split(df, cfg.test_size, cfg.seed)
+    assert a_train.index.equals(b_train.index)
