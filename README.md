@@ -1,6 +1,5 @@
 # SMS Spam Detection – MLOps (IT5414)
 
-[![CI](https://github.com/KLCuong863/SMS-Spam-Detection/actions/workflows/ci.yaml/badge.svg)](https://github.com/KLCuong863/SMS-Spam-Detection/actions/workflows/ci.yaml)
 
 Repository: https://github.com/KLCuong863/SMS-Spam-Detection
 
