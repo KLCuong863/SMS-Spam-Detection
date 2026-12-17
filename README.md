@@ -149,10 +149,13 @@ uvicorn spam_detection.api:app --host 0.0.0.0 --port 8000
 Gọi thử (Swagger UI tại http://localhost:8000/docs):
 
 ```bash
+curl http://localhost:8000/health
+# {"status":"ok","model_name":"logreg"}
+
 curl -X POST http://localhost:8000/predict \
   -H "Content-Type: application/json" \
   -d '{"text": "WINNER!! Claim your free prize now"}'
-# {"label":"spam","spam_probability":0.99...,"model_name":"logreg"}
+# {"label":"spam","spam_probability":0.9705,"model_name":"logreg"}
 ```
 
 PowerShell:
