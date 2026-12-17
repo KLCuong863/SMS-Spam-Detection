@@ -6,15 +6,16 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  lint-test-build:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
@@ -25,37 +26,56 @@ jobs:
           pip install -r requirements.txt
           pip install -e .
 
-      - name: Ruff check
+      - name: Lint and format check
         run: |
           ruff check .
           ruff format --check .
 
-      - name: Download data
+      - name: Download dataset
         run: python -m spam_detection.data
 
-      - name: Pytest
+      - name: Run tests
         run: pytest -v
 
       - name: Train model
         run: python -m spam_detection.train
 
-      - name: Upload reports
+      - name: Upload reports artifact
         uses: actions/upload-artifact@v4
         with:
           name: reports
           path: reports/
 
-      - name: Build Docker image
-        run: docker build -t sms-spam-api:ci .
+      - name: Upload model artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: models/
 
-      - name: Smoke test Docker image
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download model artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: model
+          path: models/
+
+      - name: Build Docker image
+        run: docker build -t sms-spam-api .
+
+      - name: Smoke test container
         run: |
-          docker run -d --name spam-api -p 8000:8000 sms-spam-api:ci
+          docker run -d --name api -p 8000:8000 sms-spam-api
           for i in $(seq 1 20); do
             curl -sf http://localhost:8000/health && break
             sleep 1
           done
+          curl -sf http://localhost:8000/health
           curl -sf -X POST http://localhost:8000/predict \
             -H "Content-Type: application/json" \
             -d '{"text": "WINNER!! Claim your free prize now"}'
-          docker rm -f spam-api
+          docker rm -f api
