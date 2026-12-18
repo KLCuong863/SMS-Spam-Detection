@@ -40,6 +40,9 @@ jobs:
       - name: Train model
         run: python -m spam_detection.train
 
+      - name: Publish evaluation report to Job Summary
+        run: cat reports/evaluation_report.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload reports artifact
         uses: actions/upload-artifact@v4
         with:
@@ -78,4 +81,7 @@ jobs:
           curl -sf -X POST http://localhost:8000/predict \
             -H "Content-Type: application/json" \
             -d '{"text": "WINNER!! Claim your free prize now"}'
+          curl -sf -X POST http://localhost:8000/predict/batch \
+            -H "Content-Type: application/json" \
+            -d '{"texts": ["WINNER!! Claim your free prize now", "See you at lunch"]}'
           docker rm -f api
