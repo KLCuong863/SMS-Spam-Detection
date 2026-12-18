@@ -57,25 +57,28 @@ def _init_wandb(cfg: DictConfig):
 
 def _append_history(path: Path, row: dict) -> None:
     fieldnames = list(row.keys())
-    if path.exists():
+    if path.exists() and path.stat().st_size > 0:
         with path.open("r", newline="", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             existing_fields = list(reader.fieldnames or [])
-            existing_rows = list(reader) if existing_fields != fieldnames else None
-        if existing_rows is not None:
-            merged_fields = existing_fields + [k for k in fieldnames if k not in existing_fields]
-            with path.open("w", newline="", encoding="utf-8") as f:
-                writer = csv.DictWriter(f, fieldnames=merged_fields)
-                writer.writeheader()
-                writer.writerows(existing_rows)
-                writer.writerow(row)
-            return
+            if set(fieldnames) <= set(existing_fields):
+                with path.open("a", newline="", encoding="utf-8") as out:
+                    writer = csv.DictWriter(out, fieldnames=existing_fields, lineterminator="\n")
+                    writer.writerow(row)
+                return
+            existing_rows = list(reader)
 
-    write_header = not path.exists()
-    with path.open("a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        if write_header:
+        merged_fields = existing_fields + [k for k in fieldnames if k not in existing_fields]
+        with path.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=merged_fields, lineterminator="\n")
             writer.writeheader()
+            writer.writerows(existing_rows)
+            writer.writerow(row)
+        return
+
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
+        writer.writeheader()
         writer.writerow(row)
 
 
