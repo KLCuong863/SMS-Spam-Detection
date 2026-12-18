@@ -60,6 +60,34 @@ def evaluate(y_true, y_pred, y_proba=None) -> dict:
     }
 
 
+def threshold_sweep(
+    y_true,
+    y_proba: Sequence[float],
+    thresholds: Sequence[float] = (0.3, 0.4, 0.5, 0.6),
+) -> list[dict]:
+    """Evaluate precision, recall, F1, FP, and FN across decision thresholds (no retraining)."""
+    probs = np.asarray(y_proba, dtype=float)
+    rows: list[dict] = []
+    for thr in thresholds:
+        y_pred = np.where(probs >= float(thr), POSITIVE_LABEL, LABELS[0])
+        m = evaluate(y_true, y_pred)
+        tn, fp = m["confusion_matrix"][0]
+        fn, tp = m["confusion_matrix"][1]
+        rows.append(
+            {
+                "threshold": round(float(thr), 2),
+                "precision_spam": m["precision"],
+                "recall_spam": m["recall"],
+                "f1_spam": m["f1"],
+                "fp": int(fp),
+                "fn": int(fn),
+                "tp": int(tp),
+                "tn": int(tn),
+            }
+        )
+    return rows
+
+
 def save_confusion_matrix(cm: Sequence[Sequence[int]], path: str | Path) -> Path:
     """Save a 2x2 confusion matrix to CSV with labelled rows and columns."""
     path = Path(path)
@@ -133,6 +161,27 @@ def save_evaluation_report(summary: dict, path: str | Path) -> Path:
         fn, tp = cm[1]
         lines.append(f"| `{name}` | {tn} | {fp} | {fn} | {tp} |")
 
+    sweep = summary.get("threshold_sweep") or []
+    if sweep:
+        lines.extend(
+            [
+                "",
+                f"## Threshold Sensitivity (`{serve_model}`)",
+                "",
+                "| Threshold | Precision (spam) | Recall (spam) | F1 (spam) "
+                "| FP (`ham→spam`) | FN (`spam→ham`) |",
+                "|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for row in sweep:
+            lines.append(
+                f"| {row['threshold']:.2f} | "
+                f"{_fmt_metric(row.get('precision_spam'))} | "
+                f"{_fmt_metric(row.get('recall_spam'))} | "
+                f"**{_fmt_metric(row.get('f1_spam'))}** | "
+                f"{row.get('fp', 0)} | {row.get('fn', 0)} |"
+            )
+
     if results:
         best_name, best_m = max(
             results.items(),
@@ -148,6 +197,13 @@ def save_evaluation_report(summary: dict, path: str | Path) -> Path:
                 f"- Configured serving model: `{serve_model}`.",
             ]
         )
+        promo = summary.get("promotion")
+        if promo:
+            status_txt = "PROMOTED" if promo.get("promoted") else "REJECTED"
+            lines.append(
+                f"- Promotion gate (`{promo.get('metric')}`): **{status_txt}** — "
+                f"{promo.get('reason', '')}."
+            )
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path

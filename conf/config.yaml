@@ -22,11 +22,23 @@ models:
 
 train:
   serve_model: logreg
+  threshold_sweep: [0.3, 0.4, 0.5, 0.6]
+
+promote:
+  metric: f1_spam
+  min_delta: 0.0
+  force: false
+
+drift:
+  p_value: 0.05
+  share_threshold: 0.5
+  window: 500
 
 paths:
   models_dir: models
   model_file: model.joblib
   reports_dir: reports
+  logs_dir: logs
 
 wandb:
   enabled: false

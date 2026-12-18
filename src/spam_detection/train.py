@@ -22,13 +22,16 @@ from omegaconf import DictConfig, OmegaConf
 
 from spam_detection import LABELS, POSITIVE_LABEL
 from spam_detection.data import download, load_data, split
+from spam_detection.drift import save_reference_features
 from spam_detection.evaluate import (
     evaluate,
     save_confusion_matrix,
     save_evaluation_report,
     spam_proba,
+    threshold_sweep,
 )
 from spam_detection.model import build_pipeline
+from spam_detection.promote import evaluate_and_promote
 
 logger = logging.getLogger(__name__)
 
@@ -98,16 +101,21 @@ def run(cfg: DictConfig) -> dict:
     models_dir.mkdir(parents=True, exist_ok=True)
 
     wandb_run = _init_wandb(cfg)
-    timestamp = datetime.now(UTC).isoformat(timespec="seconds")
+    now_utc = datetime.now(UTC)
+    timestamp = now_utc.isoformat(timespec="seconds")
     threshold = float(cfg.threshold)
     results: dict[str, dict] = {}
     pipelines = {}
+    probas_by_model: dict[str, np.ndarray] = {}
+
+    save_reference_features(train_df, reports_dir / "reference_features.csv")
 
     for name in cfg.models:
         pipeline = build_pipeline(name, cfg)
         pipeline.fit(train_df["text"], train_df["label"])
 
         y_proba = spam_proba(pipeline, test_df["text"].tolist())
+        probas_by_model[name] = y_proba
         y_pred = np.where(y_proba >= threshold, POSITIVE_LABEL, LABELS[0])
         metrics = evaluate(test_df["label"], y_pred, y_proba)
 
@@ -162,30 +170,78 @@ def run(cfg: DictConfig) -> dict:
                     wandb_payload[f"{name}/{key}"] = metrics[key]
             wandb_run.log(wandb_payload)
 
+    serve = cfg.train.serve_model
+    if serve not in pipelines:
+        raise ValueError(f"serve_model '{serve}' is not in configured models {list(pipelines)}")
+
+    sweep_thresholds = list(cfg.train.get("threshold_sweep", [0.3, 0.4, 0.5, 0.6]))
+    sweep_rows = threshold_sweep(test_df["label"], probas_by_model[serve], sweep_thresholds)
+
+    run_id = f"{serve}_{now_utc.strftime('%Y%m%d-%H%M%S')}"
+    candidates_dir = models_dir / "candidates"
+    candidates_dir.mkdir(parents=True, exist_ok=True)
+    candidate_path = candidates_dir / f"{run_id}.joblib"
+    joblib.dump(
+        {
+            "pipeline": pipelines[serve],
+            "model_name": serve,
+            "threshold": threshold,
+            "run_id": run_id,
+        },
+        candidate_path,
+    )
+    (candidates_dir / f"{run_id}.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "timestamp": timestamp,
+                "model_name": serve,
+                "threshold": threshold,
+                "metrics": results[serve],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    promote_cfg = cfg.get("promote", {})
+    promotion = evaluate_and_promote(
+        models_dir=models_dir,
+        reports_dir=reports_dir,
+        run_id=run_id,
+        model_name=serve,
+        candidate_path=candidate_path,
+        candidate_metrics=results[serve],
+        metric_name=str(promote_cfg.get("metric", "f1_spam")),
+        min_delta=float(promote_cfg.get("min_delta", 0.0)),
+        serve_file=cfg.paths.model_file,
+        force=bool(promote_cfg.get("force", False)),
+    )
+    logger.info(
+        "Promotion gate (%s): promoted=%s (%s)",
+        run_id,
+        promotion["promoted"],
+        promotion["reason"],
+    )
+
     summary = {
         "timestamp": timestamp,
+        "run_id": run_id,
         "seed": cfg.seed,
         "n_train": int(len(train_df)),
         "n_test": int(len(test_df)),
-        "serve_model": cfg.train.serve_model,
+        "serve_model": serve,
         "config": OmegaConf.to_container(cfg, resolve=True),
         "results": results,
+        "threshold_sweep": sweep_rows,
+        "promotion": promotion,
     }
     (reports_dir / "metrics.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
     report_path = save_evaluation_report(summary, reports_dir / "evaluation_report.md")
     logger.info("Saved evaluation report to %s", report_path)
-
-    serve = cfg.train.serve_model
-    if serve not in pipelines:
-        raise ValueError(f"serve_model '{serve}' is not in configured models {list(pipelines)}")
-    model_path = models_dir / cfg.paths.model_file
-    joblib.dump(
-        {"pipeline": pipelines[serve], "model_name": serve, "threshold": threshold},
-        model_path,
-    )
-    logger.info("Saved %s model to %s", serve, model_path)
 
     if wandb_run is not None:
         wandb_run.finish()
