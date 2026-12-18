@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from spam_detection.data import split
-from spam_detection.evaluate import evaluate, save_evaluation_report, spam_proba
+from spam_detection.evaluate import evaluate, save_evaluation_report, spam_proba, threshold_sweep
 from spam_detection.model import build_pipeline
 
 
@@ -77,6 +77,29 @@ def test_save_evaluation_report_writes_markdown(tmp_path):
                 "confusion_matrix": [[17, 0], [1, 2]],
             }
         },
+        "threshold_sweep": [
+            {
+                "threshold": 0.3,
+                "precision_spam": 0.90,
+                "recall_spam": 0.95,
+                "f1_spam": 0.9243,
+                "fp": 1,
+                "fn": 1,
+            },
+            {
+                "threshold": 0.5,
+                "precision_spam": 0.95,
+                "recall_spam": 0.90,
+                "f1_spam": 0.9243,
+                "fp": 0,
+                "fn": 1,
+            },
+        ],
+        "promotion": {
+            "metric": "f1_spam",
+            "promoted": True,
+            "reason": "No production model yet -> promote candidate",
+        },
     }
     report_path = save_evaluation_report(summary, tmp_path / "evaluation_report.md")
     assert report_path.exists()
@@ -85,6 +108,22 @@ def test_save_evaluation_report_writes_markdown(tmp_path):
     assert "`logreg`" in content
     assert "0.9243" in content
     assert "| `logreg` | 17 | 0 | 1 | 2 |" in content
+    assert "## Threshold Sensitivity" in content
+    assert "PROMOTED" in content
+
+
+def test_threshold_sweep_returns_rows_for_each_threshold(small_df, cfg):
+    train_df, test_df = split(small_df, test_size=cfg.test_size, seed=cfg.seed)
+    pipe = build_pipeline("logreg", cfg).fit(train_df["text"], train_df["label"])
+    y_proba = spam_proba(pipe, test_df["text"].tolist())
+
+    rows = threshold_sweep(test_df["label"], y_proba, thresholds=(0.3, 0.5, 0.7))
+    assert [r["threshold"] for r in rows] == [0.3, 0.5, 0.7]
+    for row in rows:
+        assert 0.0 <= row["precision_spam"] <= 1.0
+        assert 0.0 <= row["recall_spam"] <= 1.0
+        assert 0.0 <= row["f1_spam"] <= 1.0
+        assert row["tn"] + row["fp"] + row["fn"] + row["tp"] == len(test_df)
 
 
 def test_unknown_model_raises(cfg):
