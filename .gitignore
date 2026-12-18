@@ -22,8 +22,12 @@ data/*
 models/*
 !models/.gitkeep
 
-# Generated report images
+# Generated report images & runtime logs
 reports/*.png
+reports/promotions/
+reports/drift_latest.json
+reports/reference_features.csv
+logs/
 
 # Local notes & private AI agent context (LOCAL ONLY)
 prompt.md
