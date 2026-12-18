@@ -55,9 +55,11 @@ Nếu lỡ commit file nhạy cảm, báo nhóm ngay. Không tự ý force push 
 | `data.py` | `load_data(path)` | → DataFrame, cột `label` (`ham`/`spam`), `text` |
 | `data.py` | `split(df, test_size, seed)` | → `(train_df, test_df)`, stratified theo `label` |
 | `model.py` | `build_pipeline(name, cfg)` | `name` ∈ {`logreg`, `naive_bayes`} → `sklearn.Pipeline` |
-| `evaluate.py` | `evaluate(y_true, y_pred, y_proba)` | → dict: `precision`, `recall`, `f1` (lớp spam), `accuracy`, `confusion_matrix` |
-| `train.py` | lưu `models/model.joblib` | dict `{"pipeline", "model_name", "threshold"}` |
-| `api.py` | `POST /predict` | `{"text": str}` → `{"label", "spam_probability", "model_name"}` |
+| `evaluate.py` | `evaluate(y_true, y_pred, y_proba=None)` | → dict: `precision`, `recall`, `f1` (lớp spam), `specificity`, `accuracy`, `roc_auc`, `pr_auc`, `log_loss`, `confusion_matrix` |
+| `train.py` | lưu `models/model.joblib` | dict `{"pipeline", "model_name", "threshold"}` + xuất `reports/evaluation_report.md` |
+| `api.py` | `GET /health` | → `{"status": "ok", "model_name"}` |
+| `api.py` | `POST /predict` | `{"text": str}` → `{"label", "spam_probability", "model_name", "latency_ms"}` |
+| `api.py` | `POST /predict/batch` | `{"texts": list[str]}` (1–256 tin) → `{"predictions": [{"label", "spam_probability"}], "model_name", "latency_ms"}` |
 
 ## 6. Số liệu chuẩn để đối chiếu
 

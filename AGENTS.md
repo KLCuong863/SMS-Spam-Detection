@@ -85,6 +85,8 @@ pytest -v
 
 Only mark a task `COMPLETED` in `PROJECT_STATE.md` after verification passes.
 
+**Mandatory report sync:** Whenever source code, configuration, tests, CI/Docker files are changed or `python -m spam_detection.train` is re-run, you MUST update `reports/project_report.md` (metrics, parameters, verification results, commentary, and change log) and keep `WORKLOG_TODO.md` up to date.
+
 ## 6. Multi-Agent Handoff Protocol
 
 ### After completing a significant task

@@ -18,7 +18,12 @@ Dự án nhóm môn **MLOps (IT5414)**: xây dựng pipeline end-to-end để hu
 
 ## A. Mục tiêu tổng thể
 
-Dự án xây dựng một **pipeline tự động** để huấn luyện, kiểm thử, đóng gói và phục vụ (serving) mô hình phân loại tin nhắn SMS thành `ham` (bình thường) hoặc `spam`. Mọi bước từ tải dữ liệu, chia train/test, huấn luyện, đánh giá đến build Docker image đều được cấu hình hóa và chạy lại được bằng một lệnh, đồng thời được kiểm tra tự động trên CI mỗi lần push/pull request. Nhóm **ưu tiên quy trình tái lập (reproducibility)** – cố định seed, pin version thư viện, tách config khỏi code – hơn là tối ưu độ chính xác. Mô hình cuối cùng được phục vụ qua REST API (`POST /predict`) đóng gói trong Docker để có thể triển khai ở bất kỳ môi trường nào.
+Dự án xây dựng một **pipeline MLOps tự động** để huấn luyện, kiểm thử, đóng gói và phục vụ (serving) mô hình phân loại tin nhắn SMS.
+
+- **Đầu vào:** nội dung một tin nhắn SMS (hoặc danh sách tin nhắn ở chế độ batch).
+- **Đầu ra:** nhãn `ham` (bình thường) hoặc `spam`, kèm xác suất `P(spam)` và độ trễ suy luận (`latency_ms`).
+
+Mọi bước từ tải dữ liệu, chia train/test, huấn luyện, đánh giá đến build Docker image đều được cấu hình hóa và chạy lại được bằng một lệnh, đồng thời được kiểm tra tự động trên CI mỗi lần push/pull request. Nhóm **ưu tiên quy trình tái lập (reproducibility)** – cố định seed, pin version thư viện, tách config khỏi code – hơn là chạy đua độ chính xác. Mô hình cuối cùng được phục vụ qua REST API (`POST /predict`, `POST /predict/batch`) đóng gói trong Docker để có thể triển khai nhất quán trên mọi môi trường.
 
 ## B. Framework và cách tích hợp
 
@@ -27,24 +32,35 @@ Dự án xây dựng một **pipeline tự động** để huấn luyện, kiể
 | **scikit-learn** | Xây dựng `Pipeline(TfidfVectorizer → LogisticRegression / MultinomialNB)` trong `model.py`; chia dữ liệu stratified (`train_test_split`) trong `data.py`; tính precision/recall/F1/confusion matrix trong `evaluate.py`. Pipeline đảm bảo TF-IDF chỉ được `fit` trên tập train. |
 | **Hydra + OmegaConf** | `train.py` dùng `@hydra.main` đọc `conf/config.yaml`. Toàn bộ siêu tham số (seed, test_size, max_features, ngram_range, C, alpha, threshold) nằm trong config và có thể override từ CLI, ví dụ `python -m spam_detection.train models.logreg.C=1.0`. Mỗi lần chạy, Hydra lưu config đã dùng vào `outputs/<ngày>/<giờ>/.hydra/`. |
 | **joblib** | Lưu artifact `{pipeline, model_name, threshold}` vào `models/model.joblib`, được API và Docker image nạp lại. |
-| **FastAPI + uvicorn + Pydantic** | `api.py` cung cấp `GET /health` và `POST /predict`. Pydantic validate input (chuỗi rỗng / chỉ khoảng trắng / thiếu trường → 422) và định nghĩa schema output (`label`, `spam_probability`, `model_name`). uvicorn là ASGI server chạy API trong Docker. |
-| **pytest (+ httpx/TestClient)** | `tests/` kiểm tra dữ liệu (số dòng, nhãn, stratify), mô hình (fit/predict/predict_proba) và API (status code, schema JSON, input lỗi). |
+| **FastAPI + uvicorn + Pydantic** | `api.py` nạp model một lần lúc khởi động qua `lifespan` và cung cấp `GET /health`, `POST /predict`, `POST /predict/batch`. Pydantic validate input (chuỗi rỗng / chỉ khoảng trắng / quá độ dài / batch vượt 256 → 422) và định nghĩa schema output (`label`, `spam_probability`, `model_name`, `latency_ms`). uvicorn là ASGI server chạy API trong Docker. |
+| **pytest (+ httpx/TestClient)** | `tests/` kiểm tra dữ liệu (số dòng, nhãn, stratify), mô hình (fit/predict/predict_proba, metrics, báo cáo Markdown), lịch sử CSV và API (status code, schema JSON, batch, input lỗi). |
 | **ruff + pre-commit** | ruff lint + format code (cấu hình trong `pyproject.toml`); pre-commit chạy ruff và các hook cơ bản (trailing-whitespace, end-of-file-fixer, check-yaml) trước mỗi commit. |
 | **Docker** | `Dockerfile` (base `python:3.11-slim`) cài dependency trước để tận dụng layer cache, sau đó copy code + model đã train, chạy uvicorn ở cổng 8000. |
-| **GitHub Actions** | `.github/workflows/ci.yaml` chạy khi push/PR vào `main`: cài dependency → `ruff check` + `ruff format --check` → tải dữ liệu → `pytest` → train → upload `reports/` → build Docker image → smoke test container. |
+| **GitHub Actions** | `.github/workflows/ci.yaml` gồm 2 job: `test` (`ruff`, `pytest`, `train`, xuất bảng báo cáo lên Job Summary, upload artifact `reports` & `model`) → `docker` (tải artifact `model`, build Docker image và smoke test `/health`, `/predict`, `/predict/batch`). |
 | **conda** | `environment.yaml` tạo môi trường Python 3.11; dependency được pin version trong `requirements.txt`. |
-| **Weights & Biases (tùy chọn)** | Nếu đặt `wandb.enabled=true`, có biến môi trường `WANDB_API_KEY` và đã `pip install wandb`, metrics được log lên W&B. Nếu không, metrics luôn được ghi ra file trong `reports/` (`metrics.json`, `metrics_history.csv`, `confusion_matrix_*.csv`). |
+| **Weights & Biases (tùy chọn)** | Nếu đặt `wandb.enabled=true`, có biến môi trường `WANDB_API_KEY` (xem `.env.example`) và đã `pip install wandb`, metrics được log lên W&B. Nếu không, metrics luôn được ghi ra `reports/` (`metrics.json`, `metrics_history.csv`, `confusion_matrix_*.csv`, `evaluation_report.md`). |
 
 ```mermaid
 flowchart LR
-    A["UCI zip"] --> B["data.py: download, load, split 80/20"]
-    C["conf/config.yaml (Hydra)"] --> D
-    B --> D["train.py: TF-IDF + LogReg / NB"]
-    D --> E["reports/ (metrics, confusion matrix)"]
-    D --> F["models/model.joblib"]
-    F --> G["api.py (FastAPI)"]
-    G --> H["Docker image :8000"]
-    I["GitHub Actions"] -.-> |"ruff, pytest, train, docker build"| H
+    A[("UCI zip<br/>5,574 SMS")] --> B["data.py<br/>download · load · split 80/20"]
+    C["conf/config.yaml<br/>Hydra"] --> D
+    B --> D["train.py<br/>TF-IDF + LogReg / NB"]
+    D --> E["reports/<br/>JSON · CSV · Markdown"]
+    D --> F[("models/model.joblib")]
+    F --> G["api.py (FastAPI)<br/>/health · /predict · /predict/batch"]
+    G --> H["Docker :8000<br/>python:3.11-slim"]
+    I["GitHub Actions CI"] -.-> |"Job 1: test -> Job 2: docker"| H
+
+    classDef data fill:#E3F2FD,stroke:#1565C0,color:#0D47A1
+    classDef cfg fill:#FFFDE7,stroke:#F9A825,color:#5D4037
+    classDef train fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C
+    classDef serve fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20
+    classDef ci fill:#FFF3E0,stroke:#E65100,color:#BF360C
+    class A,B data
+    class C cfg
+    class D,E,F train
+    class G,H serve
+    class I ci
 ```
 
 ## C. Dữ liệu
@@ -66,12 +82,12 @@ Tham số TF-IDF dùng chung: `max_features=5000`, `ngram_range=[1, 2]`, `lowerc
 
 ### Kết quả thực tế (tập test 1.115 mẫu, seed 42)
 
-Kết quả từ lần chạy `python -m spam_detection.train` (xem `reports/metrics.json`):
+Kết quả từ lần chạy `python -m spam_detection.train` (chi tiết xem [reports/evaluation_report.md](reports/evaluation_report.md), [reports/metrics.json](reports/metrics.json) và báo cáo tổng hợp [reports/project_report.md](reports/project_report.md)):
 
-| Mô hình | Precision (spam) | Recall (spam) | **F1 (spam)** | Accuracy (tham khảo) |
-|---------|------------------|---------------|---------------|----------------------|
-| TF-IDF + Logistic Regression | 0.9926 | 0.8993 | **0.9437** | 0.9857 |
-| TF-IDF + Multinomial NB | 0.9779 | 0.8926 | **0.9333** | 0.9830 |
+| Mô hình | Precision (spam) | Recall (spam) | **F1 (spam)** | Specificity (ham) | ROC-AUC | PR-AUC | Log Loss | Accuracy (tham khảo) |
+|---------|---:|---:|---:|---:|---:|---:|---:|---:|
+| TF-IDF + Logistic Regression | 0.9926 | 0.8993 | **0.9437** | 0.9990 | 0.9922 | 0.9797 | 0.0530 | 0.9857 |
+| TF-IDF + Multinomial NB | 0.9779 | 0.8926 | **0.9333** | 0.9969 | 0.9886 | 0.9712 | 0.0577 | 0.9830 |
 
 Confusion matrix (hàng = nhãn thật, cột = dự đoán):
 
@@ -130,7 +146,9 @@ python -m spam_detection.train
 python -m spam_detection.train models.logreg.C=1.0 features.max_features=3000 train.serve_model=naive_bayes
 ```
 
-Đầu ra: `models/model.joblib`, `reports/metrics.json`, `reports/metrics_history.csv`, `reports/confusion_matrix_<model>.csv`.
+Đầu ra: `models/model.joblib`, `reports/metrics.json`, `reports/metrics_history.csv`, `reports/confusion_matrix_<model>.csv`, `reports/evaluation_report.md`.
+
+*(Tùy chọn: copy `.env.example` sang `.env` nếu muốn cấu hình `WANDB_API_KEY` hoặc `MODEL_PATH`.)*
 
 ### 4. Lint và test
 
@@ -155,7 +173,12 @@ curl http://localhost:8000/health
 curl -X POST http://localhost:8000/predict \
   -H "Content-Type: application/json" \
   -d '{"text": "WINNER!! Claim your free prize now"}'
-# {"label":"spam","spam_probability":0.9705,"model_name":"logreg"}
+# {"label":"spam","spam_probability":0.9705,"model_name":"logreg","latency_ms":...}
+
+curl -X POST http://localhost:8000/predict/batch \
+  -H "Content-Type: application/json" \
+  -d '{"texts": ["WINNER!! Claim your free prize now", "Are we still meeting for lunch?"]}'
+# {"predictions":[{"label":"spam","spam_probability":0.9705},{"label":"ham","spam_probability":0.0075}],"model_name":"logreg","latency_ms":...}
 ```
 
 PowerShell:
@@ -192,15 +215,17 @@ PowerShell (Windows): thay `$(pwd)` bằng `${PWD}`.
 
 ```
 .
-├── .github/workflows/ci.yaml     # CI: ruff, pytest, train, docker build + smoke test
+├── .github/workflows/ci.yaml     # CI 2 job: test (ruff, pytest, train, summary) -> docker (build + smoke test)
 ├── .pre-commit-config.yaml       # ruff (lint + format) + hook cơ bản
+├── .env.example                  # mẫu biến môi trường tùy chọn (MODEL_PATH, WANDB_API_KEY)
 ├── .gitignore / .dockerignore
 ├── CONTRIBUTING.md               # quy trình nhánh, PR, commit
+├── WORKLOG_TODO.md               # danh sách việc cần làm & quy tắc cập nhật báo cáo
 ├── works/                        # phân công công việc từng thành viên
 ├── conf/config.yaml              # toàn bộ siêu tham số (Hydra)
 ├── data/                         # dữ liệu thô (không commit)
 ├── models/                       # model.joblib sau khi train (không commit)
-├── reports/                      # metrics.json, metrics_history.csv, confusion_matrix_*.csv
+├── reports/                      # metrics.json, metrics_history.csv, confusion_matrix_*.csv, evaluation_report.md, project_report.md
 ├── Dockerfile
 ├── environment.yaml              # conda, Python 3.11
 ├── requirements.txt              # dependency pin version
@@ -210,15 +235,16 @@ PowerShell (Windows): thay `$(pwd)` bằng `${PWD}`.
 │   ├── data.py                   # tải, đọc, chia train/test (stratify 80/20)
 │   ├── model.py                  # pipeline TF-IDF + LogReg / NB
 │   ├── train.py                  # entry point Hydra, log metrics, lưu model
-│   ├── evaluate.py               # precision, recall, F1, confusion matrix
-│   └── api.py                    # FastAPI: GET /health, POST /predict
+│   ├── evaluate.py               # precision, recall, F1, ROC-AUC, PR-AUC, log loss, report Markdown
+│   └── api.py                    # FastAPI: GET /health, POST /predict, POST /predict/batch
 └── tests/
     ├── conftest.py
     ├── test_data.py
     ├── test_model.py
+    ├── test_train.py
     └── test_api.py
 ```
 
 ## Trạng thái CI
 
-Workflow `CI` (`.github/workflows/ci.yaml`) chạy tự động khi push hoặc mở pull request vào nhánh `main`. Trạng thái xem ở tab **Actions** của repo. Kết quả train trên CI được upload thành artifact `reports`.
+Workflow `CI` (`.github/workflows/ci.yaml`) chạy tự động khi push hoặc mở pull request vào nhánh `main` với 2 job `test` và `docker`. Trạng thái và bảng kết quả `evaluation_report.md` hiển thị trực tiếp ở tab **Actions** (Job Summary), đồng thời upload artifact `reports` và `model`.
