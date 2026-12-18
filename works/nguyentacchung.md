@@ -55,11 +55,12 @@ Nếu lỡ commit file nhạy cảm, báo nhóm ngay. Không tự ý force push 
 | `data.py` | `load_data(path)` | → DataFrame, cột `label` (`ham`/`spam`), `text` |
 | `data.py` | `split(df, test_size, seed)` | → `(train_df, test_df)`, stratified theo `label` |
 | `model.py` | `build_pipeline(name, cfg)` | `name` ∈ {`logreg`, `naive_bayes`} → `sklearn.Pipeline` |
-| `evaluate.py` | `evaluate(y_true, y_pred, y_proba=None)` | → dict: `precision`, `recall`, `f1` (lớp spam), `specificity`, `accuracy`, `roc_auc`, `pr_auc`, `log_loss`, `confusion_matrix` |
-| `train.py` | lưu `models/model.joblib` | dict `{"pipeline", "model_name", "threshold"}` + xuất `reports/evaluation_report.md` |
-| `api.py` | `GET /health` | → `{"status": "ok", "model_name"}` |
-| `api.py` | `POST /predict` | `{"text": str}` → `{"label", "spam_probability", "model_name", "latency_ms"}` |
-| `api.py` | `POST /predict/batch` | `{"texts": list[str]}` (1–256 tin) → `{"predictions": [{"label", "spam_probability"}], "model_name", "latency_ms"}` |
+| `evaluate.py` | `evaluate(y_true, y_pred, y_proba=None)`, `threshold_sweep(...)` | → dict 9 trường (`precision`, `recall`, `f1`, `specificity`, `accuracy`, `roc_auc`, `pr_auc`, `log_loss`, `confusion_matrix`) & bảng quét ngưỡng |
+| `registry.py` / `promote.py` | `get_production`, `set_production`, `evaluate_and_promote` | Ghi nguyên tử `models/registry/production.json` + chỉ promote nếu đạt `min_delta` |
+| `drift.py` | `extract_text_features`, `detect_feature_drift`, `detect_label_shift`, `run_drift_check` | Kiểm định KS + Chi-square trên metadata ẩn danh → `reports/drift_latest.json` |
+| `train.py` | lưu candidate & chạy promotion gate | Cập nhật `models/model.joblib` (nếu promote), xuất `reports/evaluation_report.md` & `reports/reference_features.csv` |
+| `api.py` | `GET /health`, `GET /model`, `GET /metrics`, `GET /drift` | Trạng thái dịch vụ, thông tin registry, chỉ số Prometheus & trạng thái drift |
+| `api.py` | `POST /predict`, `POST /predict/batch` | `{"text"}` → `{"label", "spam_probability", "model_name", "latency_ms"}`; batch 1–256 tin |
 
 ## 6. Số liệu chuẩn để đối chiếu
 

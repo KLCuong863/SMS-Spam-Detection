@@ -3,8 +3,8 @@
 > **Tài liệu sống (Living Report):** Báo cáo này tổng hợp toàn bộ kiến trúc, công nghệ, mô hình, siêu tham số, dữ liệu kiểm thử, kết quả thực nghiệm và nhận xét kỹ thuật của dự án.
 > **Quy tắc bảo trì:** Mọi thay đổi về source code, cấu hình (`conf/config.yaml`), bộ test, CI/Docker hoặc mỗi lần chạy lại huấn luyện (`python -m spam_detection.train`) đều **phải cập nhật lại báo cáo này** theo hướng dẫn trong [WORKLOG_TODO.md](../WORKLOG_TODO.md).
 
-- **Cập nhật lần cuối:** 2026-12-18 (11:40 GMT+7)
-- **Nhánh / Commit đối chiếu:** `feat/cuong-env` (trên nền `fd97801` + hoàn thiện Mức 1 đã kiểm chứng Docker) — `origin/main` đang ở `d2facb1`
+- **Cập nhật lần cuối:** 2026-12-18 (12:00 GMT+7)
+- **Nhánh / Commit đối chiếu:** `feat/cuong-env` (Mức 2 – MLOps Level 2 đã kiểm chứng local & Docker và đẩy lên `origin/feat/cuong-env`) — `origin/main` đang ở `d2facb1`
 - **Repository:** https://github.com/KLCuong863/SMS-Spam-Detection
 
 ---
@@ -35,7 +35,8 @@ Xây dựng một **pipeline MLOps tự động và tái lập được (reprodu
 | **Task 3:** `feat/anh-api-docker` | `b61aaf0` | Refactor `api.py` dùng FastAPI `lifespan` nạp `models/model.joblib` 1 lần vào `app.state` (báo `RuntimeError` rõ ràng nếu thiếu model), `GET /health` trả `model_name`, `POST /predict` làm tròn xác suất 4 chữ số & không log nội dung SMS; tối ưu `Dockerfile` giữ cache `pip install` & hỗ trợ train trong container; cập nhật `.dockerignore` | Đã push & merge `origin/main` |
 | **Task 4:** `feat/huy-test-ci` | `73a9f90` | Viết bộ test độc lập bằng fixture tổng hợp `small_df` (100 mẫu), đánh dấu `@pytest.mark.slow` cho test đọc file UCI thật, cô lập test API bằng `tmp_path` + `monkeypatch` + `with TestClient(app)`; tách `.github/workflows/ci.yaml` thành 2 job `test` → `docker` (truyền artifact `model`, cấp quyền tối thiểu `contents: read`) | Đã push & merge `origin/main` |
 | **Mở rộng Đánh giá:** `feat/huy-test-ci` | `fd97801` | Bổ sung 4 metric mới (`specificity`, `roc_auc`, `pr_auc`, `log_loss`) với `zero_division=0` & guard `y_proba=None`; thêm `save_evaluation_report()` tự động sinh `reports/evaluation_report.md`; tự động mở rộng cột `metrics_history.csv`; thêm 2 unit test mới | Đã push `origin/feat/huy-test-ci` (chưa merge vào `main`) |
-| **Hoàn thiện Mức 1 (đối chiếu chuẩn MLOps):** `feat/cuong-env` | *(đẩy lên `origin/feat/cuong-env`)* | Sửa bug rewrite lặp trong `_append_history()` + `lineterminator="\n"` + thêm `tests/test_train.py`; nâng cấp `api.py` thêm `latency_ms` & `POST /predict/batch` (1–256 tin, validate 422); thêm CI Job Summary (`$GITHUB_STEP_SUMMARY`) & smoke test `/predict/batch`; thêm `.env.example`; nâng cấp câu từ & sơ đồ Mermaid tô màu trong `README.md`, đồng bộ `works/nguyentacchung.md`; kiểm chứng đầy đủ Docker build & 6/6 API smoke test | Đã kiểm chứng đầy đủ (local + Docker) |
+| **Hoàn thiện Mức 1 (đối chiếu chuẩn MLOps):** `feat/cuong-env` | `95e94f3` | Sửa bug rewrite lặp trong `_append_history()` + `lineterminator="\n"` + thêm `tests/test_train.py`; nâng cấp `api.py` thêm `latency_ms` & `POST /predict/batch` (1–256 tin, validate 422); thêm CI Job Summary (`$GITHUB_STEP_SUMMARY`) & smoke test `/predict/batch`; thêm `.env.example`; nâng cấp câu từ & sơ đồ Mermaid tô màu trong `README.md`, đồng bộ `works/nguyentacchung.md`; kiểm chứng đầy đủ Docker build & 6/6 API smoke test | Đã push `origin/feat/cuong-env` |
+| **Nâng cấp Mức 2 (MLOps Level 2 trên CPU):** `feat/cuong-env` | *(đã push `origin/feat/cuong-env`)* | Thêm **Model Registry + Promotion Gate** (`registry.py`, `promote.py`, ghi nguyên tử `production.json`, chặn hồi quy chất lượng); thêm **Prometheus `/metrics` + `/model` + `/drift`**, `monitoring/` (Prometheus + Grafana dashboard) & `docker-compose.yml`; thêm **Data & Label Drift Detection** ẩn danh bằng KS-test + Chi-square (`drift.py`, không lưu raw SMS); thêm **Threshold Sensitivity Sweep** (`0.30/0.40/0.50/0.60`) vào `evaluation_report.md`; thêm `dvc.yaml` + `.dvcignore`; nâng tổng bộ test lên **40/40 tests** | Đã kiểm chứng & push `origin/feat/cuong-env` |
 
 ---
 
@@ -46,25 +47,28 @@ Xây dựng một **pipeline MLOps tự động và tái lập được (reprodu
 ```mermaid
 flowchart LR
     UCI[("UCI SMS Archive (.zip)<br/>5,574 SMS")] --> DATA["data.py<br/>download · load · split 80/20"]
-    CFG["conf/config.yaml<br/>Hydra"] --> TRAIN
+    CFG["conf/config.yaml<br/>Hydra · DVC"] --> TRAIN
     DATA --> TRAIN["train.py<br/>Pipeline(TF-IDF -> LogReg / NB)"]
-    TRAIN --> EVAL["evaluate.py<br/>F1 · ROC-AUC · PR-AUC · LogLoss · CM"]
+    TRAIN --> EVAL["evaluate.py<br/>8 metrics · threshold_sweep"]
     EVAL --> REP["reports/<br/>JSON · CSV · Markdown"]
-    TRAIN --> ART[("models/model.joblib<br/>{pipeline, model_name, threshold}")]
-    ART --> API["api.py (FastAPI lifespan)<br/>/health · /predict · /predict/batch"]
-    API --> DOC["Dockerfile :8000<br/>python:3.11-slim"]
-    CI["GitHub Actions CI"] -.-> |"Job 1: test (summary + model) -> Job 2: docker"| DOC
+    TRAIN --> PROMO{"promote.py<br/>Tốt hơn production?"}
+    PROMO -- "Có" --> ART[("registry/production.json<br/>models/model.joblib")]
+    PROMO -- "Không" --> KEEP["Giữ bản production cũ"]
+    ART --> API["api.py (FastAPI lifespan)<br/>/predict · /batch · /model · /metrics · /drift"]
+    API --> MON["Prometheus :9090<br/>Grafana :3000"]
+    API --> DRIFT["drift.py (KS + Chi2)<br/>logs/requests.jsonl (ẩn danh)"]
+    CI["GitHub Actions CI"] -.-> |"Job 1: test (summary + compose) -> Job 2: docker"| API
 
     classDef data fill:#E3F2FD,stroke:#1565C0,color:#0D47A1
     classDef cfg fill:#FFFDE7,stroke:#F9A825,color:#5D4037
     classDef train fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C
     classDef serve fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20
-    classDef ci fill:#FFF3E0,stroke:#E65100,color:#BF360C
+    classDef monitor fill:#FFF3E0,stroke:#E65100,color:#BF360C
     class UCI,DATA data
-    class CFG cfg
-    class TRAIN,EVAL,REP,ART train
-    class API,DOC serve
-    class CI ci
+    class CFG,PROMO cfg
+    class TRAIN,EVAL,REP,ART,KEEP train
+    class API serve
+    class MON,DRIFT,CI monitor
 ```
 
 ### 3.2 Hợp đồng giao diện giữa các module (`src/spam_detection/`)
@@ -73,9 +77,11 @@ flowchart LR
 |---|---|---|
 | `data.py` | `download(raw_dir)` / `load_data(path)` / `split(df, test_size, seed)` | Tải giải nén `SMSSpamCollection` → DataFrame `(label, text)` 5.574 dòng → `(train_df, test_df)` stratified |
 | `model.py` | `build_pipeline(name, cfg)` | `name ∈ {"logreg", "naive_bayes"}` → `sklearn.Pipeline([("tfidf", TfidfVectorizer), ("clf", ...)])` |
-| `evaluate.py` | `evaluate(y_true, y_pred, y_proba=None)` / `save_evaluation_report(summary, path)` | Dict 9 trường (`precision`, `recall`, `f1`, `specificity`, `accuracy`, `roc_auc`, `pr_auc`, `log_loss`, `confusion_matrix`) / Xuất file Markdown |
-| `train.py` | `@hydra.main(config_path="../../conf", config_name="config")` | Huấn luyện cả 2 model, xuất toàn bộ báo cáo vào `reports/` (`_append_history` chuẩn LF), lưu `models/model.joblib` cho `train.serve_model` |
-| `api.py` | `GET /health`, `POST /predict`, `POST /predict/batch` | `/health` → `{"status": "ok", "model_name"}`; `/predict` → `{"label", "spam_probability" (4 số), "model_name", "latency_ms"}`; `/predict/batch` (1–256 tin) → `{"predictions": [...], "model_name", "latency_ms"}` |
+| `evaluate.py` | `evaluate(y_true, y_pred, y_proba=None)` / `threshold_sweep(...)` / `save_evaluation_report(summary, path)` | Dict 9 trường (`precision`, `recall`, `f1`, `specificity`, `accuracy`, `roc_auc`, `pr_auc`, `log_loss`, `confusion_matrix`), quét ngưỡng `0.3–0.6` & xuất Markdown |
+| `registry.py` / `promote.py` | `get_production`, `set_production`, `evaluate_and_promote` | Model registry dạng file (`models/registry/production.json` ghi nguyên tử `os.replace`, `history.jsonl`) & Promotion Gate chặn candidate có `f1_spam` kém hơn bản hiện tại |
+| `drift.py` | `extract_text_features`, `detect_feature_drift`, `detect_label_shift`, `run_drift_check` | Kiểm định KS 2 mẫu trên 5 đặc trưng ẩn danh (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) + Chi-square cho tỷ lệ `ham`/`spam` → `reports/drift_latest.json` |
+| `train.py` | `@hydra.main(config_path="../../conf", config_name="config")` | Huấn luyện cả 2 model, lưu `reference_features.csv`, quét ngưỡng, chạy Promotion Gate, xuất `reports/evaluation_report.md` & `metrics.json` |
+| `api.py` | `GET /health`, `/model`, `/metrics`, `/drift`; `POST /predict`, `/predict/batch` | Nạp model 1 lần qua `lifespan`, xuất chỉ số Prometheus, ghi log metadata ẩn danh (zero raw SMS), trả `latency_ms` |
 
 ---
 
@@ -86,9 +92,9 @@ flowchart LR
 | **Ngôn ngữ & Môi trường** | Python / conda / venv | Python 3.11 (target: `environment.yaml`, Docker, CI); Python 3.12.2 (local `.venv`) | Cô lập môi trường chạy, không yêu cầu GPU |
 | **Xử lý dữ liệu & ML** | `numpy`, `pandas`, `scipy`, `scikit-learn`, `joblib` | `1.26.4`, `2.2.3`, `1.14.1`, `1.5.2`, `1.4.2` | Đọc dữ liệu, chia stratified, vector hóa TF-IDF, huấn luyện & đánh giá, lưu/nạp artifact |
 | **Quản lý cấu hình** | `hydra-core`, `omegaconf` | `1.3.2`, `2.3.0` | Tách toàn bộ siêu tham số ra `conf/config.yaml`, hỗ trợ override từ CLI và lưu log config từng lần chạy trong `outputs/` |
-| **Phục vụ mô hình (Serving)** | `fastapi`, `pydantic`, `uvicorn` | `0.115.6`, `2.10.4`, `0.32.1` | REST API chuẩn OpenAPI (`/docs`), kiểm tra schema input/output (422 khi lỗi), lifespan nạp model một lần |
-| **Kiểm thử & Chất lượng code** | `pytest`, `httpx`, `ruff`, `pre-commit` | `8.3.4`, `0.28.1`, `0.8.4`, `4.0.1` | Test đơn vị + API `TestClient`, lint/format chuẩn PEP8 (line-length 100), hook kiểm tra tự động trước commit |
-| **Đóng gói & CI/CD** | Docker (`python:3.11-slim`), GitHub Actions | Docker 28.3.0 (local), Actions v4/v5 | Tận dụng layer cache cho dependency, CI 2 job (`test` → `docker`) kèm smoke test container |
+| **Phục vụ & Giám sát** | `fastapi`, `pydantic`, `uvicorn`, `prometheus-client` | `0.115.6`, `2.10.4`, `0.32.1`, `0.21.1` | REST API chuẩn OpenAPI (`/docs`), validation 422, lifespan nạp model 1 lần, xuất `/metrics` Prometheus + Grafana |
+| **Kiểm thử & Chất lượng code** | `pytest`, `httpx`, `ruff`, `pre-commit` | `8.3.4`, `0.28.1`, `0.8.4`, `4.0.1` | 40 unit & API test, lint/format chuẩn PEP8 (line-length 100), 6 hook tự động trước commit |
+| **Đóng gói, Pipeline & CI/CD** | Docker (`python:3.11-slim`), Docker Compose, `dvc.yaml`, GitHub Actions | Docker 28.3.0, Prometheus v2.55.1, Grafana 11.3.0 | Tận dụng layer cache, `docker-compose.yml` (API+Prometheus+Grafana), `dvc.yaml` 2 stage, CI 2 job (`test` + Job Summary → `docker`) |
 | **Theo dõi thực nghiệm** | File JSON/CSV/MD + Weights & Biases (tùy chọn) | `wandb==0.19.1` (optional) | Mặc định log ra `reports/`; nếu bật `wandb.enabled=true` mà thiếu key/gói thì cảnh báo và tiếp tục an toàn |
 
 ---
@@ -152,29 +158,39 @@ flowchart LR
 | **Logistic Regression** | 965 | **1** | **15** | **134** | 1.115 |
 | **Multinomial Naive Bayes** | 963 | 3 | 16 | 133 | 1.115 |
 
-### 7.3 Thử nghiệm thay đổi siêu tham số qua Hydra CLI
-*(Ghi nhận từ `reports/metrics_history.csv`, chạy với `models.logreg.C=1.0 features.max_features=3000 train.serve_model=naive_bayes`)*
+### 7.2.1 Phân tích Quét ngưỡng quyết định (`threshold_sweep` — Logistic Regression, test 1.115 mẫu)
+*(Tính trực tiếp từ `y_proba` không cần train lại, xuất tự động trong `reports/evaluation_report.md`)*
 
-| Cấu hình | Mô hình | Precision (spam) | Recall (spam) | F1 (spam) | Accuracy |
-|---|---|---:|---:|---:|---:|
-| Mặc định (`C=10.0`, `max_features=5000`) | `logreg` | 0.9926 | 0.8993 | **0.9437** | 0.9857 |
-| Override (`C=1.0`, `max_features=3000`) | `logreg` | 1.0000 | 0.8188 | 0.9004 | 0.9758 |
-| Mặc định (`alpha=0.1`, `max_features=5000`) | `naive_bayes` | 0.9779 | 0.8926 | 0.9333 | 0.9830 |
-| Override (`alpha=0.1`, `max_features=3000`) | `naive_bayes` | 0.9852 | 0.8926 | **0.9366** | 0.9839 |
+| Ngưỡng `P(spam)` | Precision (spam) | Recall (spam) | **F1 (spam)** | FP (`ham → spam`) | FN (`spam → ham`) | Nhận định vận hành |
+|---:|---:|---:|---:|---:|---:|---|
+| **0.30** | 0.9720 | **0.9329** | **0.9521** | 4 | **10** | F1 cao nhất; giảm 33% spam bị bỏ sót (15 → 10), đổi lấy 4 FP |
+| **0.40** | 0.9786 | 0.9195 | 0.9481 | 3 | 12 | Cân bằng tốt giữa Recall cao và FP thấp |
+| **0.50** *(mặc định)* | 0.9926 | 0.8993 | 0.9437 | 1 | 15 | Mặc định an toàn, gần như không chặn nhầm tin thật |
+| **0.60** | **1.0000** | 0.8859 | 0.9395 | **0** | 17 | Không có báo động giả (FP = 0), ưu tiên tuyệt đối không mất tin ham |
 
-### 7.4 Kết quả kiểm thử kỹ thuật, API & Docker
+### 7.3 Thử nghiệm thay đổi siêu tham số qua Hydra CLI & Promotion Gate
+*(Xác nhận Promotion Gate chặn thành công mô hình hồi quy chất lượng)*
+
+| Cấu hình | Mô hình | Precision (spam) | Recall (spam) | F1 (spam) | Accuracy | Quyết định Promotion Gate |
+|---|---|---:|---:|---:|---:|---|
+| Mặc định (`C=10.0`, `max_features=5000`) | `logreg` | 0.9926 | 0.8993 | **0.9437** | 0.9857 | **PROMOTED** (`models/model.joblib` & `production.json`) |
+| Override (`C=1.0`, `max_features=3000`) | `logreg` | 1.0000 | 0.8188 | 0.9004 | 0.9758 | **REJECTED** (`delta = -0.0433 < 0.0` → giữ nguyên bản `0.9437`) |
+| Mặc định (`alpha=0.1`, `max_features=5000`) | `naive_bayes` | 0.9779 | 0.8926 | 0.9333 | 0.9830 | *(mô hình so sánh)* |
+| Override (`alpha=0.1`, `max_features=3000`) | `naive_bayes` | 0.9852 | 0.8926 | **0.9366** | 0.9839 | *(mô hình so sánh)* |
+
+### 7.4 Kết quả kiểm thử kỹ thuật, API, Monitoring, Drift & Docker
 
 | Hạng mục kiểm chứng | Lệnh thực thi | Trạng thái | Kết quả quan sát thực tế |
 |---|---|---|---|
-| Lint & Format | `ruff check .` & `ruff format --check .` | **PASS** | 0 lỗi, 11 file đúng chuẩn |
-| Pre-commit hooks | `pre-commit run --all-files` | **PASS** | 6/6 hook pass: whitespace, EOF, yaml (gồm `ci.yaml` mới), large-files, ruff, ruff-format |
-| Bộ test đầy đủ | `pytest -v` | **PASS** | **27 passed**, 0 failed trong 1.98s (gồm `test_train.py`, `latency_ms` & 7 ca `POST /predict/batch`; 1 warning deprecation từ `starlette`) |
-| Bộ test nhanh (không cần UCI) | `pytest -v -m "not slow"` | **PASS** | Đã xác nhận cô lập hoàn toàn bằng `small_df` và `tmp_path` |
-| Docker build | `docker build -t sms-spam-api .` | **PASS** | Build sạch trong 20s trên `python:3.11-slim` (tận dụng layer cache `requirements.txt`) |
-| Container API & Batch smoke tests | `/health`, `/predict` (spam/ham/empty), `/predict/batch` (valid/empty) | **PASS** | 6/6 kiểm tra pass: `/health` 200 (`logreg`), spam 200 (`0.9705`, `3.83 ms`), ham 200 (`0.0075`, `0.90 ms`), batch 2 tin 200 (`0.97 ms`), empty & batch rỗng `422`; log container không chứa text SMS |
-| Tái lập xuyên môi trường | Train trong Docker (Python 3.11 Linux) vs local (Python 3.12 Windows) | **PASS** | Nhãn dự đoán, Confusion Matrix (`[[965, 1], [15, 134]]`), Precision (`0.9926`), Recall (`0.8993`), F1 (`0.9437`) và Specificity (`0.9990`) **khớp tuyệt đối**; các chỉ số xác suất liên tục (ROC-AUC/PR-AUC/Log Loss) sai khác rất nhỏ (< 0.002) do thư viện số học khác nền tảng OS/Python |
-| Môi trường Conda | `conda env create -f environment.yaml` | **UNTESTED** | Máy phát triển chưa cài `conda` |
-| GitHub Actions CI cho bản Mức 1 | Workflow `CI` (`test` + Job Summary → `docker`) | **PENDING** | Chạy tự động ngay sau khi mở PR `feat/cuong-env` → `main` |
+| Lint & Format | `ruff check .` & `ruff format --check .` | **PASS** | 0 lỗi, 16 file đúng chuẩn |
+| Pre-commit hooks | `pre-commit run --all-files` | **PASS** | 6/6 hook pass (gồm `check-yaml` cho `ci.yaml`, `docker-compose.yml`, `dvc.yaml`, `monitoring/*.yml`) |
+| Bộ test đầy đủ | `pytest -v` | **PASS** | **40 passed**, 0 failed trong 1.76s (gồm `test_registry_promote.py`, `test_drift.py`, `test_train.py`, `threshold_sweep`, `/model`, `/metrics`, `/drift`, `/predict/batch`, test chống log raw SMS) |
+| Docker Compose config | `docker compose config -q` | **PASS** | Hợp lệ (`api` + `prometheus` + `grafana`) |
+| Promotion Gate thực tế | Train mặc định (`0.9437`) → Train override (`0.9004`) | **PASS** | Bản đầu `PROMOTED`, bản hồi quy `REJECTED (delta -0.0433)` và giữ nguyên `production.json` |
+| Docker build | `docker build -t sms-spam-api .` | **PASS** | Build sạch trên `python:3.11-slim` kèm `prometheus-client` (`BUILD_EXIT=0`) |
+| Container Level 2 smoke tests | `/health`, `/model`, `/predict`, `/predict/batch`, `/metrics`, `drift.py`, `/drift` | **PASS** | Tất cả 200 OK; `/model` trả đúng `production.json`; `/metrics` xuất đủ 5 metric Prometheus; `drift.py` chạy KS+Chi2 trên log ẩn danh (`n_reference=4459, n_current=4`) và `/drift` trả JSON live |
+| Môi trường Conda & `dvc repro` | `conda env create` / `dvc repro` | **UNTESTED** | Máy phát triển chưa cài `conda` và `dvc` (đều là công cụ tùy chọn trên host) |
+| GitHub Actions CI cho bản Mức 2 | Workflow `CI` (`test` + Compose + Job Summary → `docker`) | **PENDING** | Chạy tự động ngay sau khi push & mở PR `feat/cuong-env` → `main` |
 
 ---
 
@@ -189,8 +205,8 @@ flowchart LR
 ### 8.2 Hạn chế & Rủi ro đã nhận diện
 1. **Recall spam còn dư địa cải thiện (`~89.9%`):** Ở ngưỡng mặc định `threshold = 0.5`, mô hình vẫn bỏ sót **15 / 149 tin spam** (`FN = 15`). Vì PR-AUC rất cao (`0.9797`), việc hạ nhẹ ngưỡng (ví dụ `0.35–0.40` qua validation/CV) có thể cải thiện đáng kể Recall mà vẫn giữ Precision cao.
 2. **Dữ liệu nguồn cũ & đơn ngữ:** Bộ UCI SMS Spam Collection chủ yếu là tiếng Anh và thu thập từ lâu, chưa phản ánh spam hiện đại (link rút gọn mới, lừa đảo tiếng Việt/đa ngữ, ký tự biến thể lách bộ lọc).
-3. **Phạm vi vòng đời MLOps (Mức 1 đã hoàn thiện vs Mức 2 dự kiến mở rộng):** Dự án hiện đáp ứng chắc **MLOps Level 1** (reproducible training, Hydra config, 27 tests, pre-commit, Docker serving `/predict` & `/predict/batch`, CI 2 job kèm Job Summary). Các hạng mục **MLOps Level 2** như Model Registry + Promotion Gate, Prometheus `/metrics` + Grafana, phát hiện Data/Label Drift (KS-test/Chi-square) và `dvc.yaml` đã được lên lộ trình mở rộng ở `WORKLOG_TODO.md`.
-4. **Chưa kiểm thử `conda` local và CI trên remote cho bản Mức 1:** Cần kiểm chứng `conda env create -f environment.yaml` trên máy có `conda` và quan sát CI xanh khi mở PR `feat/cuong-env` → `main`.
+3. **Độ phủ vòng đời MLOps đã đạt Mức 2 (CPU-only):** Dự án đã hoàn thiện trọn vòng đời MLOps gồm: reproducible training (Hydra + `dvc.yaml`), Model Registry + Promotion Gate chặn hồi quy, Threshold Sensitivity Sweep (`0.30` đạt F1 **0.9521**), 40 unit/API test, Docker + Compose (`api` + `prometheus` + `grafana`), giám sát `/metrics` và phát hiện Data/Label Drift ẩn danh (`KS-test + Chi-square`).
+4. **Hạng mục chưa chạy cục bộ:** `conda env create` và `dvc repro` (máy chưa cài `conda`/`dvc`), và quan sát live Grafana UI qua `docker compose up -d` (mới kiểm chứng `docker compose config -q` và container API `/metrics`).
 
 ---
 
@@ -199,4 +215,5 @@ flowchart LR
 | Ngày | Commit đối chiếu | Tóm tắt cập nhật |
 |---|---|---|
 | 2026-12-18 (01:12) | `fd97801` (`feat/huy-test-ci`) | Khởi tạo báo cáo tổng hợp đầu tiên đầy đủ kiến trúc, công nghệ, 8 metric đánh giá, confusion matrix, kết quả override Hydra, kiểm thử API/Docker và nhận xét chuyên sâu. |
-| 2026-12-18 (11:40) | `feat/cuong-env` (Mức 1) | Hoàn thiện Mức 1 (`_append_history` + `test_train.py`, `latency_ms` & `/predict/batch`, CI Job Summary, `.env.example`, Mermaid tô màu); xác nhận 27/27 pytest, 6/6 pre-commit, Docker build + 6/6 container API smoke tests & in-container train. |
+| 2026-12-18 (11:40) | `feat/cuong-env` (`95e94f3`) | Hoàn thiện Mức 1 (`_append_history` + `test_train.py`, `latency_ms` & `/predict/batch`, CI Job Summary, `.env.example`, Mermaid tô màu); xác nhận 27/27 pytest, 6/6 pre-commit, Docker build + 6/6 container API smoke tests. |
+| 2026-12-18 (12:00) | `feat/cuong-env` (Mức 2) | Hoàn thiện & đẩy lên `origin/feat/cuong-env` toàn bộ Mức 2 (Model Registry + Promotion Gate, Prometheus `/metrics` + `/model` + `/drift`, `monitoring/` + `docker-compose.yml`, KS/Chi-square Drift Detection ẩn danh, `threshold_sweep`, `dvc.yaml`); cập nhật sơ đồ Level 2, `README.md`, `presentation_script.md` và xác nhận 40/40 pytest + Docker live smoke test. |

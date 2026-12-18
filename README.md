@@ -32,35 +32,40 @@ Mọi bước từ tải dữ liệu, chia train/test, huấn luyện, đánh gi
 | **scikit-learn** | Xây dựng `Pipeline(TfidfVectorizer → LogisticRegression / MultinomialNB)` trong `model.py`; chia dữ liệu stratified (`train_test_split`) trong `data.py`; tính precision/recall/F1/confusion matrix trong `evaluate.py`. Pipeline đảm bảo TF-IDF chỉ được `fit` trên tập train. |
 | **Hydra + OmegaConf** | `train.py` dùng `@hydra.main` đọc `conf/config.yaml`. Toàn bộ siêu tham số (seed, test_size, max_features, ngram_range, C, alpha, threshold) nằm trong config và có thể override từ CLI, ví dụ `python -m spam_detection.train models.logreg.C=1.0`. Mỗi lần chạy, Hydra lưu config đã dùng vào `outputs/<ngày>/<giờ>/.hydra/`. |
 | **joblib** | Lưu artifact `{pipeline, model_name, threshold}` vào `models/model.joblib`, được API và Docker image nạp lại. |
-| **FastAPI + uvicorn + Pydantic** | `api.py` nạp model một lần lúc khởi động qua `lifespan` và cung cấp `GET /health`, `POST /predict`, `POST /predict/batch`. Pydantic validate input (chuỗi rỗng / chỉ khoảng trắng / quá độ dài / batch vượt 256 → 422) và định nghĩa schema output (`label`, `spam_probability`, `model_name`, `latency_ms`). uvicorn là ASGI server chạy API trong Docker. |
-| **pytest (+ httpx/TestClient)** | `tests/` kiểm tra dữ liệu (số dòng, nhãn, stratify), mô hình (fit/predict/predict_proba, metrics, báo cáo Markdown), lịch sử CSV và API (status code, schema JSON, batch, input lỗi). |
+| **FastAPI + uvicorn + Pydantic + Prometheus** | `api.py` nạp model qua `lifespan` và cung cấp `GET /health`, `GET /model`, `GET /metrics` (Prometheus), `GET /drift`, `POST /predict`, `POST /predict/batch`. Ghi log chỉ metadata số ẩn danh (không lưu nội dung SMS) để giám sát drift. |
+| **Model Registry & Promotion Gate** | `registry.py` + `promote.py` lưu `models/registry/production.json` bằng ghi nguyên tử (`os.replace`) và `history.jsonl`. Chỉ promote bản mới lên `models/model.joblib` nếu `f1_spam` tốt hơn bản hiện tại tối thiểu `min_delta` (chặn hồi quy chất lượng). |
+| **Drift Detection (`scipy`)** | `drift.py` chạy kiểm định KS 2 mẫu (`ks_2samp`) trên 5 đặc trưng ẩn danh (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) và Chi-square (`chisquare`) phát hiện trôi phân phối nhãn so với tập train. |
+| **pytest (+ httpx/TestClient)** | `tests/` gồm 40 test bao phủ dữ liệu, mô hình, quét ngưỡng, lịch sử CSV, registry/promotion gate, drift detection và toàn bộ endpoint API. |
 | **ruff + pre-commit** | ruff lint + format code (cấu hình trong `pyproject.toml`); pre-commit chạy ruff và các hook cơ bản (trailing-whitespace, end-of-file-fixer, check-yaml) trước mỗi commit. |
-| **Docker** | `Dockerfile` (base `python:3.11-slim`) cài dependency trước để tận dụng layer cache, sau đó copy code + model đã train, chạy uvicorn ở cổng 8000. |
-| **GitHub Actions** | `.github/workflows/ci.yaml` gồm 2 job: `test` (`ruff`, `pytest`, `train`, xuất bảng báo cáo lên Job Summary, upload artifact `reports` & `model`) → `docker` (tải artifact `model`, build Docker image và smoke test `/health`, `/predict`, `/predict/batch`). |
+| **Docker + Docker Compose + Grafana** | `Dockerfile` (`python:3.11-slim`, giữ cache pip) và `docker-compose.yml` khởi chạy trọn bộ `api` (`:8000`) + `prometheus` (`:9090`) + `grafana` (`:3000`, dashboard cấu hình sẵn). |
+| **DVC (`dvc.yaml`, tùy chọn)** | Khai báo 2 stage `download → train` gắn `deps`, `params` từ `conf/config.yaml` và `metrics` để tái lập pipeline bằng `dvc repro`. |
+| **GitHub Actions** | `.github/workflows/ci.yaml` gồm 2 job: `test` (`ruff`, `pytest`, kiểm tra `docker compose config`, `train`, đẩy `evaluation_report.md` lên Job Summary, upload artifact `reports` & `model`) → `docker` (tải `model`, build & smoke test `/health`, `/model`, `/metrics`, `/drift`, `/predict`, `/predict/batch`). |
 | **conda** | `environment.yaml` tạo môi trường Python 3.11; dependency được pin version trong `requirements.txt`. |
-| **Weights & Biases (tùy chọn)** | Nếu đặt `wandb.enabled=true`, có biến môi trường `WANDB_API_KEY` (xem `.env.example`) và đã `pip install wandb`, metrics được log lên W&B. Nếu không, metrics luôn được ghi ra `reports/` (`metrics.json`, `metrics_history.csv`, `confusion_matrix_*.csv`, `evaluation_report.md`). |
+| **Weights & Biases (tùy chọn)** | Nếu đặt `wandb.enabled=true`, có `WANDB_API_KEY` (xem `.env.example`) và đã `pip install wandb`, metrics được log lên W&B. Mặc định luôn ghi ra `reports/` (`metrics.json`, `metrics_history.csv`, `confusion_matrix_*.csv`, `evaluation_report.md`). |
 
 ```mermaid
 flowchart LR
-    A[("UCI zip<br/>5,574 SMS")] --> B["data.py<br/>download · load · split 80/20"]
-    C["conf/config.yaml<br/>Hydra"] --> D
+    A[("UCI zip<br/>5,574 SMS")] --> B["data.py<br/>download · split 80/20"]
+    C["conf/config.yaml<br/>Hydra / DVC"] --> D
     B --> D["train.py<br/>TF-IDF + LogReg / NB"]
-    D --> E["reports/<br/>JSON · CSV · Markdown"]
-    D --> F[("models/model.joblib")]
-    F --> G["api.py (FastAPI)<br/>/health · /predict · /predict/batch"]
-    G --> H["Docker :8000<br/>python:3.11-slim"]
-    I["GitHub Actions CI"] -.-> |"Job 1: test -> Job 2: docker"| H
+    D --> P{"promote.py<br/>Tốt hơn production?"}
+    P -- "Có" --> F[("registry/production.json<br/>models/model.joblib")]
+    P -- "Không" --> K["Giữ bản cũ"]
+    F --> G["api.py (FastAPI)<br/>/predict · /batch · /metrics · /drift"]
+    G --> M["Prometheus :9090<br/>Grafana :3000"]
+    G --> DR["drift.py (KS + Chi2)<br/>logs/requests.jsonl"]
+    I["GitHub Actions CI"] -.-> |"Job 1: test -> Job 2: docker"| G
 
     classDef data fill:#E3F2FD,stroke:#1565C0,color:#0D47A1
     classDef cfg fill:#FFFDE7,stroke:#F9A825,color:#5D4037
     classDef train fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C
     classDef serve fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20
-    classDef ci fill:#FFF3E0,stroke:#E65100,color:#BF360C
+    classDef monitor fill:#FFF3E0,stroke:#E65100,color:#BF360C
     class A,B data
-    class C cfg
-    class D,E,F train
-    class G,H serve
-    class I ci
+    class C,P cfg
+    class D,F,K train
+    class G serve
+    class M,DR,I monitor
 ```
 
 ## C. Dữ liệu
@@ -95,6 +100,15 @@ Confusion matrix (hàng = nhãn thật, cột = dự đoán):
 |---|---|---|---|---|---|---|
 | **true_ham** | 965 | 1 | | **true_ham** | 963 | 3 |
 | **true_spam** | 15 | 134 | | **true_spam** | 16 | 133 |
+
+Quét ngưỡng quyết định trên `logreg` (tính trực tiếp từ `P(spam)`, xem `reports/evaluation_report.md`):
+
+| Ngưỡng `P(spam)` | Precision (spam) | Recall (spam) | **F1 (spam)** | FP (`ham→spam`) | FN (`spam→ham`) |
+|---:|---:|---:|---:|---:|---:|
+| 0.30 | 0.9720 | 0.9329 | **0.9521** | 4 | 10 |
+| 0.40 | 0.9786 | 0.9195 | 0.9481 | 3 | 12 |
+| **0.50** *(mặc định)* | 0.9926 | 0.8993 | 0.9437 | 1 | 15 |
+| 0.60 | 1.0000 | 0.8859 | 0.9395 | 0 | 17 |
 
 ---
 
@@ -207,7 +221,30 @@ docker run --rm -v "$(pwd)/models:/app/models" -v "$(pwd)/data:/app/data" -v "$(
 
 PowerShell (Windows): thay `$(pwd)` bằng `${PWD}`.
 
-> Đã kiểm chứng: train trong container (Python 3.11) cho metric giống hệt khi train local, nhờ seed và version thư viện được cố định.
+### 7. Giám sát (Prometheus + Grafana), Drift Detection & DVC
+
+Khởi chạy trọn bộ **API (`:8000`) + Prometheus (`:9090`) + Grafana (`:3000`, `admin/admin`)**:
+
+```bash
+docker compose up -d --build
+```
+
+Kiểm tra các endpoint giám sát và phát hiện trôi dữ liệu (KS-test + Chi-square trên metadata ẩn danh `logs/requests.jsonl`):
+
+```bash
+curl http://localhost:8000/model       # thông tin model + registry/production.json
+curl http://localhost:8000/metrics     # chỉ số Prometheus
+python -m spam_detection.drift         # sinh reports/drift_latest.json
+curl http://localhost:8000/drift       # xem kết quả drift qua API
+```
+
+Tái lập pipeline bằng DVC (tùy chọn, cần `pip install dvc`):
+
+```bash
+dvc repro
+```
+
+> Đã kiểm chứng: Promotion Gate chặn thành công candidate kém hơn (`C=1.0, max_features=3000`, F1 = 0.9004 < 0.9437) và giữ nguyên bản production; train trong container (Python 3.11) khớp tuyệt đối các chỉ số phân loại (F1 = 0.9437, Confusion Matrix `[[965, 1], [15, 134]]`) với máy local.
 
 ---
 
@@ -215,16 +252,19 @@ PowerShell (Windows): thay `$(pwd)` bằng `${PWD}`.
 
 ```
 .
-├── .github/workflows/ci.yaml     # CI 2 job: test (ruff, pytest, train, summary) -> docker (build + smoke test)
+├── .github/workflows/ci.yaml     # CI 2 job: test (ruff, pytest, compose, train, summary) -> docker
 ├── .pre-commit-config.yaml       # ruff (lint + format) + hook cơ bản
-├── .env.example                  # mẫu biến môi trường tùy chọn (MODEL_PATH, WANDB_API_KEY)
-├── .gitignore / .dockerignore
+├── .env.example                  # mẫu biến môi trường tùy chọn (MODEL_PATH, REQUEST_LOG_PATH, WANDB_API_KEY)
+├── .gitignore / .dockerignore / .dvcignore
 ├── CONTRIBUTING.md               # quy trình nhánh, PR, commit
 ├── WORKLOG_TODO.md               # danh sách việc cần làm & quy tắc cập nhật báo cáo
+├── dvc.yaml                      # định nghĩa 2 stage pipeline DVC (download -> train)
+├── docker-compose.yml            # chạy trọn bộ API (:8000) + Prometheus (:9090) + Grafana (:3000)
+├── monitoring/                   # cấu hình Prometheus & Grafana dashboard
 ├── works/                        # phân công công việc từng thành viên
 ├── conf/config.yaml              # toàn bộ siêu tham số (Hydra)
 ├── data/                         # dữ liệu thô (không commit)
-├── models/                       # model.joblib sau khi train (không commit)
+├── models/                       # model.joblib, candidates/, registry/production.json (không commit)
 ├── reports/                      # metrics.json, metrics_history.csv, confusion_matrix_*.csv, evaluation_report.md, project_report.md
 ├── Dockerfile
 ├── environment.yaml              # conda, Python 3.11
@@ -234,14 +274,19 @@ PowerShell (Windows): thay `$(pwd)` bằng `${PWD}`.
 │   ├── __init__.py
 │   ├── data.py                   # tải, đọc, chia train/test (stratify 80/20)
 │   ├── model.py                  # pipeline TF-IDF + LogReg / NB
-│   ├── train.py                  # entry point Hydra, log metrics, lưu model
-│   ├── evaluate.py               # precision, recall, F1, ROC-AUC, PR-AUC, log loss, report Markdown
-│   └── api.py                    # FastAPI: GET /health, POST /predict, POST /predict/batch
+│   ├── evaluate.py               # metrics, threshold_sweep, xuất evaluation_report.md
+│   ├── registry.py               # model registry dạng file (ghi nguyên tử production.json)
+│   ├── promote.py                # promotion gate chặn hồi quy chất lượng
+│   ├── drift.py                  # phát hiện data & label drift ẩn danh (KS + Chi-square)
+│   ├── train.py                  # entry point Hydra, quét ngưỡng, chạy promotion gate
+│   └── api.py                    # FastAPI: /health, /model, /predict, /predict/batch, /metrics, /drift
 └── tests/
     ├── conftest.py
     ├── test_data.py
     ├── test_model.py
     ├── test_train.py
+    ├── test_registry_promote.py
+    ├── test_drift.py
     └── test_api.py
 ```
 

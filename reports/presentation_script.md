@@ -10,9 +10,9 @@
 | Thứ tự | Thành viên | Thời lượng | Slide phụ trách | Nội dung nói chính |
 |---|---|---:|---|---|
 | **1** | **Khổng Lê Cường** (20260095E) | ~2 phút | Slide 1 – 3 | Mở đầu, giới thiệu nhóm, mục tiêu bài toán, kiến trúc tổng thể, quản lý môi trường (`conda`/`requirements.txt`), cấu trúc repo `src`-layout & `pre-commit`/`ruff` |
-| **2** | **Ngô Việt Bắc** (20260102E) | ~3 phút | Slide 4 – 6 | Dữ liệu UCI (mất cân bằng 13,4%), chia stratified 80/20, chống data leakage bằng `Pipeline`, cấu hình Hydra (`conf/config.yaml`), so sánh 2 model & giải thích kết quả thực nghiệm |
-| **3** | **Nguyễn Thế Anh** (20260266E) | ~2,5 phút | Slide 7 – 8 | Thiết kế FastAPI (`lifespan`, `GET /health`, `POST /predict`, validation 422, bảo mật không log text SMS), tối ưu `Dockerfile` (layer cache), **Demo gọi API trực tiếp** |
-| **4** | **Hà Ngọc Huy** (20260084E) | ~2,5 phút | Slide 9 – 10 | Bộ test 18 ca (`small_df`, `@pytest.mark.slow`, `tmp_path`), nâng cấp đánh giá (`ROC-AUC`, `PR-AUC`, `Log Loss`, `evaluation_report.md`), CI 2 job (`test` → `docker`) & quy trình Branch/PR |
+| **2** | **Ngô Việt Bắc** (20260102E) | ~3 phút | Slide 4 – 6 | Dữ liệu UCI (mất cân bằng 13,4%), chia stratified 80/20, chống data leakage, Hydra + `dvc.yaml`, so sánh 2 model, **Threshold Sensitivity (`0.30–0.60`)** & **Model Registry / Promotion Gate** |
+| **3** | **Nguyễn Thế Anh** (20260266E) | ~2,5 phút | Slide 7 – 8 | FastAPI (`lifespan`, `/health`, `/model`, `/predict`, `/predict/batch`, `/metrics`, `/drift`, `latency_ms`), bảo mật chỉ log metadata ẩn danh, `Dockerfile` + `docker-compose.yml` (Prometheus + Grafana), **Demo gọi API trực tiếp** |
+| **4** | **Hà Ngọc Huy** (20260084E) | ~2,5 phút | Slide 9 – 10 | Bộ **40 bài test** (`small_df`, `@pytest.mark.slow`, `tmp_path`, test registry/drift/privacy), **KS + Chi-square Drift Detection**, báo cáo `evaluation_report.md` tự động lên **CI Job Summary**, CI 2 job (`test` → `docker`) |
 | **Kết** | **Khổng Lê Cường** (20260095E) | ~1 phút | Slide 11 | Tổng kết ưu điểm, hạn chế hiện tại, hướng phát triển & mời thầy/cô đặt câu hỏi |
 
 ---
@@ -74,76 +74,68 @@
 | TF-IDF + Multinomial NB | 0.9779 | 0.8926 | 0.9333 | 0.9969 | 0.9886 | 0.9712 | 0.0577 |
 
   - Confusion Matrix LogReg: **TN = 965**, **FP = 1**, **FN = 15**, **TP = 134**.
+  - **Quét ngưỡng (`threshold_sweep`):** `0.30` đạt F1 **0.9521** (FN giảm 15 → 10, FP = 4); `0.50` cân bằng (FP = 1); `0.60` đạt Precision **1.0000** (FP = 0).
+  - **Promotion Gate (`promote.py` + `registry.py`):** đã kiểm chứng thực tế khi thử override `C=1.0, max_features=3000` (F1 tụt còn `0.9004`), cổng tự động **REJECT (`delta -0.0433`)** và giữ nguyên bản production `0.9437` trong `models/registry/production.json` (ghi nguyên tử `os.replace`).
 - **Lời thoại gợi ý:**
-  > "Trên tập test 1.115 mẫu, **Logistic Regression** vượt trội hơn Multinomial Naive Bayes ở mọi chỉ số: F1 lớp spam đạt **0.9437** (so với 0.9333), PR-AUC đạt **0.9797**, và Log Loss thấp hơn (**0.0530** so với 0.0577) cho thấy xác suất dự đoán được hiệu chỉnh tốt hơn.
+  > "Trên tập test 1.115 mẫu, **Logistic Regression** vượt trội hơn Multinomial Naive Bayes ở mọi chỉ số: F1 lớp spam đạt **0.9437** (so với 0.9333), PR-AUC đạt **0.9797**, và Log Loss thấp hơn (**0.0530** so với 0.0577).
   >
-  > Đáng chú ý nhất là trên 966 tin nhắn bình thường, Logistic Regression chỉ chặn nhầm đúng **1 tin** (`FP = 1`, Specificity 99,9%), điều rất quan trọng trong bài toán thực tế vì chặn nhầm tin OTP hay tin công việc gây hại nhiều hơn là để lọt quảng cáo. Hiện mô hình bỏ sót 15/149 tin spam ở ngưỡng 0.5, nên vẫn còn dư địa tinh chỉnh ngưỡng nếu ưu tiên Recall cao hơn. Nhóm chọn `logreg` lưu thành `models/model.joblib` để phục vụ API.
+  > Đáng chú ý là trên 966 tin bình thường, Logistic Regression chỉ chặn nhầm đúng **1 tin** (`FP = 1`). Ngoài ra, bảng quét ngưỡng cho thấy nếu ưu tiên bắt tối đa spam thì hạ ngưỡng xuống `0.30` giúp F1 đạt **0.9521** (giảm sót spam từ 15 xuống 10), còn nâng lên `0.60` đạt Precision tuyệt đối **1.0000**. Đặc biệt, nhóm đã tích hợp **Model Registry & Promotion Gate**: mọi model mới chỉ được đẩy lên production nếu `f1_spam` tốt hơn bản đang chạy — khi nhóm thử cấu hình yếu hơn (`F1 = 0.9004`), hệ thống tự động từ chối và giữ nguyên bản `0.9437`.
   >
-  > Tiếp theo, em mời bạn **Thế Anh** trình bày phần đóng gói Serving API và Docker."
+  > Tiếp theo, em mời bạn **Thế Anh** trình bày phần đóng gói Serving API, Docker Compose và giám sát Prometheus/Grafana."
 
 ---
 
 ### PHẦN 3: API PHỤC VỤ MÔ HÌNH, DOCKER & DEMO — **Nguyễn Thế Anh** (~2,5 phút)
 
-#### Slide 7: Thiết kế FastAPI (`src/spam_detection/api.py`)
+#### Slide 7: Thiết kế FastAPI (`src/spam_detection/api.py`) & Prometheus Monitoring
 - **Trên slide:**
-  - `lifespan`: nạp `models/model.joblib` **1 lần duy nhất** lúc khởi động vào `app.state`; báo lỗi rõ ràng nếu chưa train.
-  - `GET /health` → `{"status": "ok", "model_name": "logreg"}`.
-  - `POST /predict` → Validate bằng Pydantic (`1–5000` ký tự, chặn chuỗi rỗng / toàn khoảng trắng → **422**), trả về `label`, `spam_probability` (làm tròn 4 chữ số), `model_name`.
-  - **Bảo mật:** tuyệt đối không log nội dung tin nhắn người dùng ra console.
+  - `lifespan`: nạp `models/model.joblib` **1 lần duy nhất** lúc khởi động vào `app.state`; báo `RuntimeError` nếu chưa train.
+  - Đầy đủ 6 endpoint: `GET /health`, `GET /model` (thông tin registry), `GET /metrics` (5 chỉ số Prometheus), `GET /drift`, `POST /predict` & `POST /predict/batch` (1–256 tin, validation `422`, trả kèm `latency_ms` ~1 ms).
+  - **Bảo mật dữ liệu:** chỉ ghi log **5 đặc trưng số ẩn danh** (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) vào `logs/requests.jsonl`, tuyệt đối không lưu hay in nội dung tin nhắn SMS.
 - **Lời thoại gợi ý:**
-  > "Để đưa mô hình vào sử dụng thực tế, nhóm xây dựng REST API bằng **FastAPI** và **uvicorn**. Thay vì nạp lại model ở mỗi request gây chậm hệ thống, nhóm dùng cơ chế `lifespan` của FastAPI để load `model.joblib` một lần duy nhất khi khởi động và lưu vào `app.state`. Nếu file model chưa tồn tại, server sẽ dừng ngay kèm thông báo hướng dẫn chạy lệnh train.
-  >
-  > Endpoint `POST /predict` dùng **Pydantic** để kiểm tra dữ liệu đầu vào: nếu tin nhắn rỗng, chỉ có khoảng trắng hoặc thiếu trường `text`, API lập tức trả về mã `422`. Ngoài ra, hệ thống không ghi log nội dung tin nhắn thô ra màn hình để bảo đảm quyền riêng tư dữ liệu người dùng."
+  > "Để phục vụ mô hình ở mức production, nhóm xây dựng REST API bằng **FastAPI** kết hợp **Prometheus**. Cơ chế `lifespan` nạp model một lần duy nhất khi khởi động. Ngoài `POST /predict` trả kèm `latency_ms` (~1 ms), API hỗ trợ `POST /predict/batch` xử lý tối đa 256 tin cùng lúc, `GET /model` tra cứu phiên bản trong registry, `GET /metrics` xuất chỉ số cho Prometheus/Grafana và `GET /drift` kiểm tra trạng thái trôi dữ liệu. Đặc biệt, hệ thống tuyệt đối không ghi nội dung tin nhắn thô ra log — chỉ lưu 5 đặc trưng số ẩn danh phục vụ theo dõi drift."
 
-#### Slide 8: Đóng gói Docker & Tính tái lập xuyên môi trường (+ DEMO)
+#### Slide 8: Đóng gói Docker, Docker Compose & Demo Trực Tiếp
 - **Trên slide:**
-  - Cấu trúc `Dockerfile` (base `python:3.11-slim`, `COPY requirements.txt` + `pip install` trước khi copy code để tận dụng layer cache).
-  - `.dockerignore` loại trừ `.git`, `data/`, `tests/`, `.env`, các file nội bộ.
-  - Kết quả kiểm chứng: train trong Docker (Python 3.11 Linux) cho **metric khớp tuyệt đối** với chạy local (Python 3.12 Windows).
+  - `Dockerfile` (`python:3.11-slim`, layer cache cho `requirements.txt`) + `docker-compose.yml` chạy trọn bộ **API (`:8000`) + Prometheus (`:9090`) + Grafana (`:3000`)** kèm dashboard dựng sẵn.
+  - Kết quả kiểm chứng: train trong container Linux Python 3.11 khớp tuyệt đối nhãn dự đoán, Confusion Matrix (`[[965, 1], [15, 134]]`) và F1 (`0.9437`) với máy Windows Python 3.12.
 - **Lời thoại gợi ý (kèm Demo 60–90 giây):**
-  > "Trong `Dockerfile`, nhóm sử dụng base image nhẹ `python:3.11-slim` và tách riêng bước cài `requirements.txt` lên trước bước copy source code. Nhờ vậy mỗi lần sửa code, Docker tái sử dụng layer cache nên build lại chỉ mất vài giây. Một điểm nhóm đã kiểm chứng thực tế là khi chạy huấn luyện ngay bên trong container Linux Python 3.11, toàn bộ các chỉ số F1, Precision, Recall đều trùng khớp hoàn toàn với máy Windows Python 3.12 — chứng minh tính tái lập của môi trường.
-  >
-  > Sau đây em xin demo nhanh API đang chạy trên cổng 8000."
+  > "Nhóm đóng gói API bằng `python:3.11-slim` tận dụng Docker layer cache và bổ sung `docker-compose.yml` để khởi chạy cả API, Prometheus và Grafana chỉ bằng một lệnh `docker compose up -d`. Sau đây em xin demo nhanh API đang chạy trên cổng 8000."
 - **Thao tác Demo trực tiếp (chạy sẵn container trước khi lên thuyết trình):**
   ```powershell
   # Chuẩn bị trước giờ thuyết trình:
-  docker run --rm -d --name demo-api -p 8000:8000 sms-spam-api
+  docker run --rm -d --name demo-api -p 8000:8000 -v "${PWD}/logs:/app/logs" -v "${PWD}/reports:/app/reports" sms-spam-api
 
-  # Lúc thuyết trình (mở Swagger http://localhost:8000/docs HOẶC chạy 3 lệnh PowerShell):
-  Invoke-RestMethod http://localhost:8000/health
+  # Lúc thuyết trình (mở Swagger http://localhost:8000/docs HOẶC chạy lệnh PowerShell):
+  Invoke-RestMethod http://localhost:8000/model
   Invoke-RestMethod -Method Post -Uri http://localhost:8000/predict -ContentType 'application/json' -Body '{"text": "WINNER!! Claim your free prize now"}'
-  Invoke-RestMethod -Method Post -Uri http://localhost:8000/predict -ContentType 'application/json' -Body '{"text": "Are we still meeting for lunch?"}'
+  Invoke-RestMethod -Method Post -Uri http://localhost:8000/predict/batch -ContentType 'application/json' -Body '{"texts": ["WINNER!! Claim your free prize now", "Are we still meeting for lunch?"]}'
+  (Invoke-WebRequest http://localhost:8000/metrics).Content -split "`n" | Select-String "^sms_" | Select-Object -First 8
   ```
-  > *(Chỉ ra kết quả: `/health` trả `ok` + `logreg`; tin quảng cáo trả `spam` với `0.9705`; tin bình thường trả `ham` với `0.0075`.)*
+  > *(Chỉ ra kết quả: `/model` trả đúng `production.json`; `/predict` và `/predict/batch` chạy ~1 ms; `/metrics` tăng bộ đếm Prometheus trực tiếp.)*
   >
-  > "Tiếp theo, em mời bạn **Huy** trình bày phần kiểm thử tự động, báo cáo đánh giá và CI/CD."
+  > "Tiếp theo, em mời bạn **Huy** trình bày phần kiểm thử tự động 40 test, phát hiện drift và CI/CD."
 
 ---
 
 ### PHẦN 4: KIỂM THỬ TỰ ĐỘNG, ĐÁNH GIÁ & CI/CD — **Hà Ngọc Huy** (~2,5 phút)
 
-#### Slide 9: Chiến lược Kiểm thử (`tests/`) & Mở rộng Báo cáo đánh giá
+#### Slide 9: Chiến lược Kiểm thử (40 tests) & Phát hiện Trôi Dữ liệu (`drift.py`)
 - **Trên slide:**
-  - **18 unit & API tests** (`pytest -v` chạy trong ~1,6s):
-    - `test_data.py`: kiểm tra phân bố nhãn, tính tái lập split & stratified trên `small_df` (100 dòng tổng hợp, không phụ thuộc mạng) + test đọc đủ 5.574 dòng UCI thật đánh dấu `@pytest.mark.slow`.
-    - `test_model.py`: fit/predict/predict_proba cho cả `logreg` & `naive_bayes`, kiểm tra đủ 9 trường metric, edge case `y_proba=None`, xuất `evaluation_report.md`.
-    - `test_api.py`: dùng `TestClient` kết hợp `tmp_path` + `monkeypatch` tạo model tạm thời để test cả `/health`, `/predict`, lỗi `422`, và lỗi `RuntimeError` khi thiếu model.
-  - Tự động sinh **`reports/evaluation_report.md`** với đầy đủ `Specificity`, `ROC-AUC`, `PR-AUC`, `Log Loss`.
+  - **40 unit & API tests** (`pytest -v` chạy trong ~1,8s): bao phủ dữ liệu (`small_df` + `@pytest.mark.slow`), mô hình & `threshold_sweep`, lịch sử CSV chuẩn LF (`test_train.py`), Registry & Promotion Gate (`test_registry_promote.py`), Drift Detection (`test_drift.py`), và API (`/health`, `/model`, `/metrics`, `/drift`, `/predict`, `/predict/batch`, test chống lộ raw SMS).
+  - **Drift Detection ẩn danh (`drift.py`):** kiểm định KS 2 mẫu (`scipy.stats.ks_2samp`) cho 5 đặc trưng số + Chi-square (`chisquare`) cho label shift, xuất `reports/drift_latest.json` và cập nhật gauge `sms_drift_detected`.
 - **Lời thoại gợi ý:**
-  > "Để đảm bảo bất kỳ thay đổi nào cũng không làm hỏng hệ thống, nhóm xây dựng bộ **18 bài kiểm thử tự động** bằng `pytest`. Điểm thiết kế đáng chú ý là nhóm tách một fixture dữ liệu tổng hợp `small_df` (100 dòng) và dùng `tmp_path` tạo model tạm cho test API. Nhờ đó 15 test cốt lõi chạy xong chỉ trong hơn 1 giây mà không phụ thuộc file dữ liệu thật hay artifact có sẵn trên máy; riêng test kiểm tra đủ 5.574 dòng dữ liệu UCI được gắn nhãn `@pytest.mark.slow`.
+  > "Để đảm bảo mọi thành phần MLOps hoạt động tin cậy, nhóm mở rộng bộ kiểm thử lên **40 bài test tự động** bằng `pytest`, chạy xong chỉ trong chưa đầy 2 giây nhờ fixture tổng hợp `small_df` và thư mục cô lập `tmp_path` — bao gồm cả test chặn hồi quy ở Promotion Gate, test phát hiện drift và test khẳng định log không bao giờ chứa tin nhắn gốc.
   >
-  > Ở bản cập nhật mới nhất, nhóm cũng mở rộng module đánh giá để tính thêm `Specificity`, `ROC-AUC`, `PR-AUC`, `Log Loss` và tự động xuất file báo cáo Markdown `reports/evaluation_report.md` sau mỗi lần huấn luyện."
+  > Về giám sát chất lượng dữ liệu sau triển khai, module `drift.py` so sánh metadata ẩn danh của các request gần đây với tập huấn luyện gốc bằng kiểm định KS và Chi-square để cảnh báo sớm khi phân phối văn bản hoặc tỷ lệ spam biến động bất thường."
 
-#### Slide 10: Pipeline CI/CD 2 Job trên GitHub Actions & Quản lý nhánh
+#### Slide 10: Pipeline CI/CD 2 Job + Job Summary & DVC
 - **Trên slide:** Sơ đồ 2 job trong `.github/workflows/ci.yaml`:
-  - **Job 1 (`test`):** Setup Python 3.11 (cache pip) → `ruff check` & `ruff format --check` → tải data → `pytest -v` → `train` → upload 2 artifact (`reports` và `model`).
-  - **Job 2 (`docker`, `needs: test`):** Download artifact `model` (không train lại) → `docker build` → chạy container & smoke test `curl /health` + `POST /predict`.
-  - Quyền tối thiểu `permissions: contents: read`; quy trình PR + Branch Protection yêu cầu cả 2 job xanh và 1 approval.
+  - **Job 1 (`test`):** Setup Python 3.11 (cache pip) → `ruff check` & `ruff format --check` → tải data → `pytest -v` (40 tests) → `docker compose config -q` → `train` → **đẩy `reports/evaluation_report.md` trực tiếp lên GitHub Actions Job Summary** → upload artifact `reports` & `model`.
+  - **Job 2 (`docker`, `needs: test`):** Download artifact `model` → `docker build` → smoke test đủ 6 endpoint (`/health`, `/model`, `/metrics`, `/drift`, `/predict`, `/predict/batch`).
+  - `dvc.yaml` khai báo 2 stage `download → train` sẵn sàng cho `dvc repro`.
 - **Lời thoại gợi ý:**
-  > "Tất cả các bước trên được tự động hóa trên **GitHub Actions** mỗi khi có push hoặc Pull Request vào nhánh `main`. Workflow được chia làm 2 job tách biệt:
-  > - Job **`test`** kiểm tra lint/format bằng `ruff`, chạy toàn bộ `pytest`, huấn luyện mô hình và upload artifact `reports` cùng `model`.
-  > - Job **`docker`** chỉ chạy khi `test` thành công, tải lại đúng artifact `model` vừa train (không train lại gây lãng phí), build Docker image và thực hiện smoke test gọi thật vào `/health` và `/predict` của container.
+  > "Toàn bộ quy trình được tự động hóa trên **GitHub Actions** với 2 job tách biệt: job `test` kiểm tra lint, chạy 40 bài test, xác thực file `docker-compose.yml`, huấn luyện mô hình và **hiển thị trực tiếp bảng kết quả `evaluation_report.md` ngay trên trang Job Summary của GitHub Actions**; job `docker` kế thừa artifact `model`, build image và smoke test toàn bộ 6 endpoint của container.
   >
   > Sau đây em mời bạn **Cường** tổng kết phần trình bày của nhóm."
 
@@ -153,13 +145,13 @@
 
 #### Slide 11: Tổng kết, Hạn chế & Hướng phát triển
 - **Trên slide:**
-  - **Đã đạt được:** Pipeline end-to-end tái lập được (Python 3.11 Docker ≡ Python 3.12 local), LogReg F1 = `0.9437` / FP chỉ `1/966`, 18 tests pass, Docker & CI 2 job tự động.
-  - **Hạn chế:** Tập dữ liệu UCI chỉ có tiếng Anh và thu thập lâu; Recall spam ở ngưỡng `0.5` là `89,9%` (sót 15/149 tin); chưa có giám sát data drift khi vận hành lâu dài.
-  - **Hướng phát triển:** Tinh chỉnh ngưỡng quyết định (threshold tuning trên validation), bổ sung dữ liệu tiếng Việt/đa ngữ, tích hợp MLflow/W&B model registry và giám sát drift định kỳ.
+  - **Đã đạt được (MLOps Level 2 trên CPU):** Pipeline tái lập (`Hydra` + `dvc.yaml`), LogReg F1 = `0.9437` (đạt `0.9521` ở ngưỡng `0.30`), Promotion Gate chặn hồi quy, **40 tests pass**, Docker Compose (API + Prometheus + Grafana), Drift Detection ẩn danh (KS + Chi-square) & CI 2 job kèm Job Summary.
+  - **Hạn chế:** Tập dữ liệu UCI chỉ có tiếng Anh và thu thập lâu; chưa có vòng tự động thu thập nhãn người dùng (human-in-the-loop feedback) để retrain khép kín.
+  - **Hướng phát triển:** Bổ sung dữ liệu SMS tiếng Việt/đa ngữ, thêm endpoint `/feedback` gom nhãn sửa sai và tự động kích hoạt retrain khi `drift_detected = true`.
 - **Lời thoại gợi ý:**
-  > "Tổng kết lại, nhóm đã hoàn thiện đầy đủ một vòng đời MLOps cơ bản cho bài toán phát hiện SMS spam: tách cấu hình với Hydra, tái lập được kết quả xuyên môi trường, có 18 bài test tự động, đóng gói Docker gọn nhẹ và CI kiểm chứng cả code lẫn container.
+  > "Tổng kết lại, nhóm đã hoàn thiện trọn vòng đời **MLOps Level 2** gọn nhẹ trên CPU cho bài toán phát hiện SMS spam: tách cấu hình bằng Hydra & `dvc.yaml`, bảo vệ chất lượng bằng Model Registry & Promotion Gate, kiểm chứng với 40 bài test tự động, đóng gói Docker Compose tích hợp Prometheus/Grafana và giám sát trôi dữ liệu ẩn danh mà không làm lộ nội dung tin nhắn.
   >
-  > Nhóm cũng nhìn nhận rõ một số hạn chế như dữ liệu nguồn đơn ngữ tiếng Anh đã cũ và Recall còn bỏ sót 15 tin spam ở ngưỡng 0.5 — đây là các điểm nhóm có thể cải thiện tiếp bằng threshold tuning, mở rộng dữ liệu và thêm theo dõi data drift.
+  > Nhóm cũng nhìn nhận rõ hạn chế như tập dữ liệu nguồn chỉ có tiếng Anh và chưa có vòng feedback tự động retrain — đây là hướng mở rộng tiếp theo nếu đưa hệ thống vào thực tế.
   >
   > Phần trình bày của nhóm em đến đây là kết thúc. Em xin cảm ơn thầy và các bạn đã lắng nghe, nhóm em rất mong nhận được câu hỏi và góp ý ạ!"
 
