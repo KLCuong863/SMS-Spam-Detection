@@ -12,6 +12,7 @@ dist/
 # Env / secrets
 .env
 .env.*
+!.env.example
 
 # Data (do not commit raw data)
 data/*
@@ -44,3 +45,4 @@ wandb/
 .idea/
 
 agents_rules.md
+prj tham khao/
