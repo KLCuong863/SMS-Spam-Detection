@@ -37,6 +37,9 @@ jobs:
       - name: Run tests
         run: pytest -v
 
+      - name: Validate Docker Compose config
+        run: docker compose config -q
+
       - name: Train model
         run: python -m spam_detection.train
 
@@ -78,6 +81,9 @@ jobs:
             sleep 1
           done
           curl -sf http://localhost:8000/health
+          curl -sf http://localhost:8000/model
+          curl -sf http://localhost:8000/metrics | grep -q "sms_model_info"
+          curl -sf http://localhost:8000/drift
           curl -sf -X POST http://localhost:8000/predict \
             -H "Content-Type: application/json" \
             -d '{"text": "WINNER!! Claim your free prize now"}'

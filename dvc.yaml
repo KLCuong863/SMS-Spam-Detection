@@ -1,0 +1,36 @@
+stages:
+  download:
+    cmd: python -m spam_detection.data
+    deps:
+      - src/spam_detection/data.py
+    params:
+      - conf/config.yaml:
+          - data
+    outs:
+      - data/raw/SMSSpamCollection
+
+  train:
+    cmd: python -m spam_detection.train
+    deps:
+      - data/raw/SMSSpamCollection
+      - src/spam_detection/data.py
+      - src/spam_detection/model.py
+      - src/spam_detection/evaluate.py
+      - src/spam_detection/promote.py
+      - src/spam_detection/registry.py
+      - src/spam_detection/drift.py
+      - src/spam_detection/train.py
+    params:
+      - conf/config.yaml:
+          - seed
+          - test_size
+          - threshold
+          - features
+          - models
+          - train
+          - promote
+    outs:
+      - models/model.joblib
+    metrics:
+      - reports/metrics.json:
+          cache: false
