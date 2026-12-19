@@ -31,6 +31,7 @@ reports/promotions/
 reports/drift_latest.json
 reports/reference_features.csv
 reports/test_plan.md
+reports/draft_v2/
 logs/
 
 # Local notes & private AI agent context (LOCAL ONLY)
