@@ -1,6 +1,6 @@
 # Chuyên đề 2: Mô hình 3 lớp, Chọn ngưỡng Validation & Đánh giá
 
-> Tài liệu mô tả thiết kế mô hình, siêu tham số, chiến lược chọn ngưỡng trên tập `val`, kết quả định lượng trên tập `test` kín, Đường cong học (`Learning Curve`) và cổng kiểm duyệt Promotion Gate đa tiêu chí của hệ thống `SMS-Spam-Detection v0.2.0` (`src/spam_detection/model.py`, `evaluate.py`, `train.py`, `promote.py`, `registry.py`).
+> Tài liệu mô tả thiết kế mô hình, siêu tham số, chiến lược chọn ngưỡng trên tập `val`, kết quả định lượng trên tập `test` kín, Đường cong học (`Learning Curve`) và cổng kiểm duyệt Promotion Gate đa tiêu chí của hệ thống `SMS-Spam-Detection` (`src/spam_detection/model.py`, `evaluate.py`, `train.py`, `promote.py`, `registry.py`).
 
 ---
 

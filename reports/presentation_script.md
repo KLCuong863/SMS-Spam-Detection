@@ -1,6 +1,6 @@
 # Kịch Bản Thuyết Trình Dự Án: SMS Spam & Smishing Detection – MLOps (IT5414)
 
-- **Phiên bản trình bày:** `v0.2.0` — Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí & `POST /reload`.
+- **Phạm vi trình bày:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí & `POST /reload`.
 - **Thời lượng dự kiến:** 10 – 12 phút (trình bày + demo trực tiếp 2 phút) + 3 – 5 phút Q&A.
 - **Định hướng trọng tâm:** Nhấn mạnh **vòng đời Pipeline MLOps 6 bước tự động, tái lập được và kiểm chứng được** trên CPU — đúng tinh thần môn IT5414.
 
@@ -14,7 +14,7 @@
 | **2** | **Ngô Việt Bắc** (20260102E) | ~3 phút | Slide 4 – 6 | Đa nguồn UCI + Mendeley (SHA-256) + auto-ingest `data/incoming/`, **tiền xử lý 2 tầng `preprocess.py`** (`0% overlap`, `TextPreprocessor` trong `sklearn.Pipeline`), chia 3 tập `70/15/15`, chọn ngưỡng trên `val` (`0.60`), kết quả **`Macro-F1 = 0.9647`**, **Learning Curve** & **Promotion Gate đa tiêu chí** |
 | **3** | **Nguyễn Thế Anh** (20260266E) | ~2,5 phút | Slide 7 – 8 | FastAPI 3 lớp (`lifespan`, `POST /reload` nạp nóng, `/predict`, `/predict/batch`, `/model`, `/metrics`, `/drift`), log ẩn danh **0% raw SMS**, `Dockerfile` + `docker-compose.yml` (Prometheus + Grafana), **Demo gọi API trực tiếp** |
 | **4** | **Hà Ngọc Huy** (20260084E) | ~2,5 phút | Slide 9 – 10 | Bộ **50 bài test** (`48` fast offline 1,44s + `test_preprocess.py` + `POST /reload` + privacy), **Drift Detection 3 lớp** (KS + Chi-square), báo cáo `evaluation_report.md` tự động lên **CI Job Summary**, CI 2 job (`test` → `docker` 7 API smoke) & `dvc.yaml` 3 stage |
-| **Kết** | **Khổng Lê Cường** (20260095E) | ~1 phút | Slide 11 | Tổng kết thành quả v0.2.0, hạn chế trung thực, hướng phát triển & mời Q&A |
+| **Kết** | **Khổng Lê Cường** (20260095E) | ~1 phút | Slide 11 | Tổng kết thành quả, hạn chế trung thực, hướng phát triển & mời Q&A |
 
 ---
 
@@ -136,7 +136,7 @@
 
 #### Slide 11: Tổng kết, Mức độ Trưởng thành MLOps & Hướng phát triển
 - **Trên slide:**
-  - **Thành quả `v0.2.0` (~Level 1.8 theo Google Cloud MLOps Maturity Model):** Hoàn chỉnh Level 1 (Pipeline tự động, tái lập, Registry, Serving, Monitoring) + ~75% Level 2 (CI 2 Job, 50/50 tests `78,1%` cov, Job Summary, Promotion Gate đa tiêu chí, `POST /reload`). Champion `logreg` đạt **`Macro-F1 = 0.9647`** (`Ham Spec 99,59%`, **`0` smishing lọt sang `ham`**).
+  - **Thành quả (~Level 1.8 theo Google Cloud MLOps Maturity Model):** Hoàn chỉnh Level 1 (Pipeline tự động, tái lập, Registry, Serving, Monitoring) + ~75% Level 2 (CI 2 Job, 50/50 tests `78,1%` cov, Job Summary, Promotion Gate đa tiêu chí, `POST /reload`). Champion `logreg` đạt **`Macro-F1 = 0.9647`** (`Ham Spec 99,59%`, **`0` smishing lọt sang `ham`**).
   - **Hạn chế trung thực:** Dữ liệu vẫn là tiếng Anh; chưa sinh `dvc.lock`, chưa chạy `conda` trên host, độ phủ unit test của `train.py` còn thấp (`19,7%`, hiện kiểm chứng E2E qua CI), chưa thêm `alerts.yml` cho Grafana và chưa có CD tự động đẩy image lên Cloud.
   - **Hướng mở rộng:** Bổ sung unit test cho `train.run()` (nâng coverage `> 88%`), thêm file `alerts.yml` (Vàng/Đỏ) + script `replay_traffic.py`, bổ sung SMS tiếng Việt qua `data/incoming/` và CD đẩy container lên GHCR / Cloud Run.
 - **Lời thoại gợi ý:**

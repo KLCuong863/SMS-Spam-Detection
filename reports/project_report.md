@@ -4,7 +4,7 @@
 > **Quy tắc bảo trì:** Mọi thay đổi về source code, cấu hình (`conf/config.yaml`), bộ test, CI/Docker hoặc mỗi lần chạy lại huấn luyện (`python -m spam_detection.train`) đều **phải cập nhật lại báo cáo này** theo hướng dẫn trong [WORKLOG_TODO.md](../WORKLOG_TODO.md).
 
 - **Cập nhật lần cuối:** 2026-12-19 (19:10 GMT+7)
-- **Phiên bản hệ thống:** `v0.2.0` — Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí & `POST /reload`
+- **Phạm vi hệ thống:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí & `POST /reload`
 - **Nhánh đối chiếu:** `feat/cuong-env` — `origin/main` đang ở `d2facb1`
 - **Repository:** https://github.com/KLCuong863/SMS-Spam-Detection
 
@@ -33,11 +33,11 @@ Xây dựng một **pipeline MLOps đầu-cuối tự động, tái lập đư�
 | **Khởi tạo v1 (`main`)** | `1ca3d9e`, `8596683` | Dựng cấu trúc `src`-layout, pipeline 2 lớp UCI ban đầu | Đã merge `origin/main` |
 | **4 Nhánh Feature Nhóm** | `aff7043`, `b20679d`, `b61aaf0`, `73a9f90`, `fd97801` | Hoàn thiện môi trường, Hydra config, FastAPI `lifespan`, Dockerfile, CI 2-job, mở rộng metric xác suất & `evaluation_report.md` | Đã push & merge PR #1–#2 |
 | **Hoàn thiện Mức 1 & Mức 2 (`v0.1.0`)** | `95e94f3`, `5d3aa8c`, `f9ee04b` | Sửa `_append_history` LF + `test_train.py`; thêm `/predict/batch`, `latency_ms`, CI Job Summary, Model Registry + Promotion Gate, Prometheus `/metrics`, Grafana dashboard, KS/Chi2 Drift ẩn danh, `dvc.yaml`, Learning Curve tự động (`41 tests`) | Đã push `origin/feat/cuong-env` |
-| **Nâng cấp 3 lớp (`v0.2.0`)** | `81d223c` | Nâng cấp phân loại **3 lớp (`ham/spam/smishing`)**, đa nguồn UCI + Mendeley `Dataset_10191.csv` (SHA-256) + auto-ingest `data/incoming/`, xây dựng `preprocess.py` 2 tầng (`clean_dataset` + `TextPreprocessor` trong `sklearn.Pipeline`), chia 3 tập `70/15/15` (`0% overlap`), chọn ngưỡng trên `val` (`0.60`), Promotion Gate đa tiêu chí (`macro_f1` + `min_ham_specificity`), **`POST /reload`**, `dvc.yaml` 3 stage, Grafana Threat Ratio, **50/50 pytest & Docker smoke test PASS** | Đã kiểm chứng & push `origin/feat/cuong-env` |
+| **Nâng cấp 3 lớp** | `81d223c` | Nâng cấp phân loại **3 lớp (`ham/spam/smishing`)**, đa nguồn UCI + Mendeley `Dataset_10191.csv` (SHA-256) + auto-ingest `data/incoming/`, xây dựng `preprocess.py` 2 tầng (`clean_dataset` + `TextPreprocessor` trong `sklearn.Pipeline`), chia 3 tập `70/15/15` (`0% overlap`), chọn ngưỡng trên `val` (`0.60`), Promotion Gate đa tiêu chí (`macro_f1` + `min_ham_specificity`), **`POST /reload`**, `dvc.yaml` 3 stage, Grafana Threat Ratio, **50/50 pytest & Docker smoke test PASS** | Đã kiểm chứng & push `origin/feat/cuong-env` |
 
 ---
 
-## 3. Kiến Trúc Hệ Thống & Thiết Kế Pipeline MLOps Đầu-Cuối (`v0.2.0`)
+## 3. Kiến Trúc Hệ Thống & Thiết Kế Pipeline MLOps Đầu-Cuối
 
 ### 3.1 Sơ đồ luồng Pipeline tổng thể & CI/CD
 
@@ -145,7 +145,7 @@ flowchart LR
 
 ---
 
-## 7. Kết Quả Đạt Được (`v0.2.0` — 3 lớp)
+## 7. Kết Quả Đạt Được (3 lớp)
 
 ### 7.1 So sánh 2 mô hình trên tập Test kín (1.365 mẫu, `seed = 42`, ngưỡng chọn trên `val` = `0.60`)
 *(Nguồn xác thực: `reports/metrics.json` và `reports/evaluation_report.md`, chạy lúc `2026-12-19T08:16:28+00:00`)*
@@ -201,7 +201,7 @@ flowchart LR
 
 ## 8. Nhận Xét & Đánh Giá Chuyên Sâu
 
-### 8.1 Điểm mạnh nổi bật của bản `v0.2.0`
+### 8.1 Điểm mạnh nổi bật của hệ thống
 1. **Bảo vệ an toàn tối đa cho cả 2 mục tiêu đối nghịch:** Logistic Regression (`class_weight="balanced"`, ngưỡng chọn trên `val = 0.60`) vừa giữ **Ham Specificity = 99,59%** (chỉ chặn nhầm 3/734 tin bình thường), vừa đạt **0% tin `smishing` lọt sang `ham`** (334/350 đúng lớp `smishing`, 16 tin còn lại đều vẫn bị chặn dưới nhãn `spam`).
 2. **Tiền xử lý 2 tầng giải quyết triệt để rò rỉ & train–serve skew:** Khử sạch 6.438 dòng trùng lặp (overlap 3 tập giảm từ 22,15% ở bản cũ về **0%**), tinh chỉnh thông minh 196 nhãn `uci:spam → smishing`, đồng thời đóng gói `TextPreprocessor` vào `sklearn.Pipeline` giúp chuẩn hóa thực thể (`__PHONE__`, `__URL__`, `__MONEY__`) khớp 100% lúc inference.
 3. **Vận hành khép kín & linh hoạt:** Thả file dữ liệu mới vào `data/incoming/` → chạy `train.py` → Promotion Gate đa tiêu chí thẩm định → gọi `POST /reload` nạp nóng không cần restart container.
@@ -220,5 +220,5 @@ flowchart LR
 | 2026-12-18 (11:40) | `95e94f3` (`feat/cuong-env`) | Hoàn thiện Mức 1 (`_append_history` LF + `test_train.py`, `latency_ms` & `/predict/batch`, CI Job Summary, `.env.example`, Mermaid tô màu; 27/27 pytest). |
 | 2026-12-18 (12:00) | `5d3aa8c` (`feat/cuong-env`) | Hoàn thiện Mức 2 – MLOps Level 2 trên CPU (Model Registry + Promotion Gate, Prometheus `/metrics`, Grafana dashboard, KS/Chi2 Drift ẩn danh, `threshold_sweep`, `dvc.yaml`; 40/40 pytest). |
 | 2026-12-19 (13:55) | `f9ee04b` (`feat/cuong-env`) | Tích hợp Learning Curve tự động, đánh giá chất lượng dataset, đặc tả Pipeline 6 giai đoạn (41/41 pytest), gỡ theo dõi `works/`. |
-| 2026-12-19 (19:10) | `81d223c` (`feat/cuong-env`) | **Đồng bộ toàn diện lên `v0.2.0` (3 lớp `ham/spam/smishing`):** đa nguồn UCI + Mendeley (SHA-256) + `data/incoming/`, tiền xử lý 2 tầng `preprocess.py`, chia 3 tập `70/15/15` (0% overlap), chọn ngưỡng trên `val` (`0.60`), Promotion Gate đa tiêu chí, `POST /reload`, `dvc.yaml` 3 stage, **`Macro-F1 = 0.9647`**, **`Ham Specificity = 0.9959`**, **`Log Loss = 0.0975`**, **50/50 pytest & Docker 7 endpoint PASS**. |
+| 2026-12-19 (19:10) | `81d223c` (`feat/cuong-env`) | **Đồng bộ toàn diện lên phân loại 3 lớp (`ham/spam/smishing`):** đa nguồn UCI + Mendeley (SHA-256) + `data/incoming/`, tiền xử lý 2 tầng `preprocess.py`, chia 3 tập `70/15/15` (0% overlap), chọn ngưỡng trên `val` (`0.60`), Promotion Gate đa tiêu chí, `POST /reload`, `dvc.yaml` 3 stage, **`Macro-F1 = 0.9647`**, **`Ham Specificity = 0.9959`**, **`Log Loss = 0.0975`**, **50/50 pytest & Docker 7 endpoint PASS**. |
 | 2026-12-19 (22:45) | `feat/cuong-env` | **Nâng cấp `final_reports/` đạt chuẩn báo cáo MLOps HUST & cập nhật `presentation_script.md`:** đo thực tế độ phủ mã `78,1%` (`sys.monitoring`, `api.py 98,4%`, `preprocess.py 96,5%`, `evaluate.py 95,0%`), bổ sung công thức + bảng 5 đặc trưng KS-Test/Chi-square, mục 5 Sự cố Vận hành Thật, đánh giá Google Cloud MLOps Maturity (~Level 1.8), Runbook, tài liệu tham khảo (Sculley 2015, Google Cloud 2023) và Phụ lục checklist file demo. |
