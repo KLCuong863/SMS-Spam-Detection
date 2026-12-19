@@ -1,0 +1,12 @@
+.git
+.venv
+outputs
+logs
+__pycache__
+.pytest_cache
+.ruff_cache
+PROJECT_STATE.md
+.private-agent
+.agents
+agents_rules.md
+prj tham khao

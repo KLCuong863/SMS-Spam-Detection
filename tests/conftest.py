@@ -9,11 +9,19 @@ from spam_detection.model import build_pipeline
 ROOT = Path(__file__).resolve().parents[1]
 
 _SPAM_TEMPLATES = [
-    "WINNER! Claim your free cash prize now by calling 09061701461",
-    "URGENT! You won a free holiday voucher. Call now to claim your prize",
-    "FREE entry to win a brand new phone! Call now for your free prize",
-    "Congratulations! Reply WIN now for a free gift voucher and cash prize",
-    "Exclusive free offer! Claim your guaranteed cash prize, call now",
+    "WINNER! Claim your free cash prize of £500 now, reply WIN to 85069",
+    "FREE entry to win a brand new mobile phone! Exclusive promo offer today",
+    "Congratulations! Reply YES for a free holiday voucher and gift bonus",
+    "Special loyalty sale: 50% discount on ringtones & games, text START",
+    "Exclusive free shopping voucher! Claim your guaranteed reward right now",
+]
+
+_SMISHING_TEMPLATES = [
+    "URGENT: Your bank account is suspended. Verify immediately at http://secure-bank-check.com",
+    "Security alert! Call 09061701461 immediately to unlock your debit card PIN",
+    "IRS tax refund pending. Confirm your SSN and password at http://bit.ly/tax-claim",
+    "Delivery failed! Pay £2.99 customs fee via http://track-parcel-alert.net or call 08712101358",
+    "Account locked due to unusual login. Send verification code to support@fake-verify.org",
 ]
 
 _HAM_TEMPLATES = [
@@ -29,11 +37,6 @@ _HAM_TEMPLATES = [
     "Call me when you arrive at the station.",
     "Sure, that time works well for me, see you then.",
     "Remember to bring your charger before leaving the office.",
-    "Just finished dinner, going for a quick walk now.",
-    "No worries at all, we can reschedule to Friday afternoon.",
-    "Good morning! Have a safe trip back home.",
-    "Are you joining the study group at the library tonight?",
-    "Please let me know once the package arrives safely.",
 ]
 
 
@@ -44,18 +47,27 @@ def cfg():
 
 @pytest.fixture(scope="session")
 def small_df() -> pd.DataFrame:
-    """Synthetic 100-row dataset (~15% spam), independent of the UCI file."""
+    """Synthetic 120-row 3-class dataset (60 ham, 30 spam, 30 smishing)."""
     rows = []
-    for idx in range(85):
-        text = f"{_HAM_TEMPLATES[idx % len(_HAM_TEMPLATES)]} ({idx})"
-        rows.append({"label": "ham", "text": text})
-    for idx in range(15):
-        text = f"{_SPAM_TEMPLATES[idx % len(_SPAM_TEMPLATES)]} ({idx})"
-        rows.append({"label": "spam", "text": text})
+    for idx in range(60):
+        rows.append(
+            {"label": "ham", "text": f"{_HAM_TEMPLATES[idx % len(_HAM_TEMPLATES)]} ({idx})"}
+        )
+    for idx in range(30):
+        rows.append(
+            {"label": "spam", "text": f"{_SPAM_TEMPLATES[idx % len(_SPAM_TEMPLATES)]} ({idx})"}
+        )
+    for idx in range(30):
+        rows.append(
+            {
+                "label": "smishing",
+                "text": f"{_SMISHING_TEMPLATES[idx % len(_SMISHING_TEMPLATES)]} ({idx})",
+            }
+        )
     return pd.DataFrame(rows)
 
 
 @pytest.fixture(scope="session")
 def trained_pipeline(small_df, cfg):
-    """Logistic Regression pipeline fit on ``small_df``."""
+    """3-class Logistic Regression pipeline fit on ``small_df``."""
     return build_pipeline("logreg", cfg).fit(small_df["text"], small_df["label"])

@@ -3,6 +3,7 @@
 .venv
 venv
 data
+logs
 outputs
 multirun
 wandb

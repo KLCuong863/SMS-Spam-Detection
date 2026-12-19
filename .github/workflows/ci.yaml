@@ -31,13 +31,18 @@ jobs:
           ruff check .
           ruff format --check .
 
-      - name: Download dataset
-        run: python -m spam_detection.data
+      - name: Download & preprocess multi-source datasets
+        run: |
+          python -m spam_detection.data
+          python -m spam_detection.preprocess
 
       - name: Run tests
         run: pytest -v
 
-      - name: Train model
+      - name: Validate Docker Compose config
+        run: docker compose config -q
+
+      - name: Train 3-class model
         run: python -m spam_detection.train
 
       - name: Publish evaluation report to Job Summary
@@ -78,9 +83,13 @@ jobs:
             sleep 1
           done
           curl -sf http://localhost:8000/health
+          curl -sf http://localhost:8000/model
+          curl -sf -X POST http://localhost:8000/reload
+          curl -sf http://localhost:8000/metrics | grep -q "sms_model_info"
+          curl -sf http://localhost:8000/drift
           curl -sf -X POST http://localhost:8000/predict \
             -H "Content-Type: application/json" \
-            -d '{"text": "WINNER!! Claim your free prize now"}'
+            -d '{"text": "URGENT! Verify your bank account now at http://bit.ly/verify"}'
           curl -sf -X POST http://localhost:8000/predict/batch \
             -H "Content-Type: application/json" \
             -d '{"texts": ["WINNER!! Claim your free prize now", "See you at lunch"]}'

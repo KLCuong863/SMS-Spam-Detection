@@ -40,13 +40,15 @@ File này lưu **các công việc cần làm tiếp theo** và **quy tắc bắ
 - [ ] **Mở Pull Request từ `feat/cuong-env` → `main` trên GitHub:**
   - Kiểm tra cả 2 job CI `test` (có Job Summary) và `docker` xanh, nhờ 1 thành viên approve rồi merge.
 
-### Ưu tiên Trung bình — Nâng cấp MLOps Level 2 (Tùy chọn, chạy trên CPU)
+### Ưu tiên Trung bình — Nâng cấp MLOps Level 2 (ĐÃ HOÀN THÀNH CỤC BỘ)
 
-- [ ] **Model Registry + Promotion Gate tối giản (`registry.py` + `promote.py`):** Lưu `models/registry/production.json` bằng ghi nguyên tử (`os.replace`), chỉ promote bản mới khi `f1_spam` tốt hơn bản hiện tại tối thiểu `min_delta`.
-- [ ] **Monitoring với Prometheus `/metrics` + `docker-compose.yml`:** Xuất `sms_predictions_total`, `sms_request_latency_seconds`, `sms_input_chars` kèm Prometheus + Grafana.
-- [ ] **Data & Label Drift Detection nhẹ (`drift.py` dùng `scipy.stats.ks_2samp` + `chisquare`):** Log chỉ metadata ẩn danh (không log nội dung SMS) để phát hiện trôi phân phối.
-- [ ] **Pipeline Versioning bằng `dvc.yaml`:** Tái lập `download → train` bằng `dvc repro`.
-- [ ] **Bảng quét ngưỡng (Threshold Sweep: `0.3 / 0.4 / 0.5 / 0.6`):** Tính trực tiếp từ `y_proba` vào `reports/evaluation_report.md`.
+- [x] **Model Registry + Promotion Gate (`registry.py` + `promote.py`):** Lưu `models/registry/production.json` bằng ghi nguyên tử (`os.replace`) & `history.jsonl`, chặn thành công candidate hồi quy (`delta -0.0433`).
+- [x] **Monitoring với Prometheus `/metrics` + `/model` + `/drift` + `docker-compose.yml` + `monitoring/`:** Xuất đủ 5 metric Prometheus, cấu hình sẵn Prometheus + Grafana dashboard, `docker compose config -q` pass.
+- [x] **Data & Label Drift Detection ẩn danh (`drift.py` dùng `scipy.stats.ks_2samp` + `chisquare`):** Log chỉ metadata số (test khẳng định không chứa raw SMS), chạy kiểm chứng thành công trên log container.
+- [x] **Pipeline Versioning bằng `dvc.yaml` + `.dvcignore`:** 2 stage `download → train`.
+- [x] **Bảng quét ngưỡng (`threshold_sweep`: `0.30 / 0.40 / 0.50 / 0.60`):** Xuất tự động vào `reports/evaluation_report.md` (ngưỡng `0.30` đạt F1 **0.9521**).
+- [x] **Commit & push bản Mức 2 lên `feat/cuong-env`** và đồng bộ `README.md`, `reports/project_report.md`, `reports/presentation_script.md`.
+- [ ] **Mở Pull Request từ `feat/cuong-env` → `main` trên GitHub** để CI chạy kiểm chứng tự động (Job Summary + Compose + Docker smoke tests), nhờ 1 thành viên approve rồi merge.
 
 ### Công việc Thủ công (GitHub & Môn học)
 
@@ -69,3 +71,6 @@ File này lưu **các công việc cần làm tiếp theo** và **quy tắc bắ
 - [x] Review & chạy kiểm chứng commit `fd97801` của Huy (`ruff` pass, `pytest -v` 18 passed, `train` pass, sinh `reports/evaluation_report.md`).
 - [x] Tạo báo cáo tổng hợp `reports/project_report.md`, file theo dõi `WORKLOG_TODO.md` và kịch bản thuyết trình `reports/presentation_script.md`.
 - [x] Hoàn thiện Mức 1 (sửa `_append_history` + `test_train.py`, thêm `latency_ms` & `/predict/batch`, CI Job Summary, `.env.example`, nâng cấp `README.md`/Mermaid & đồng bộ báo cáo; 27/27 pytest, 6/6 pre-commit, Docker build + 6/6 API smoke tests & in-container train pass).
+- [x] Hoàn thiện Mức 2 – MLOps Level 2 trên CPU (`registry.py`, `promote.py`, `drift.py`, `threshold_sweep`, Prometheus `/metrics` + `/model` + `/drift`, `monitoring/` + `docker-compose.yml`, `dvc.yaml`; 40/40 pytest, 6/6 pre-commit, `docker compose config`, Docker build & live drift smoke test pass).
+- [x] Tích hợp tự động tính **Learning Curve (`25%/50%/75%/100%`)** vào `evaluate.py` + `train.py` + `conf/config.yaml` (`41/41 pytest`), đánh giá chất lượng dataset, và hoàn thiện báo cáo cuối kỳ tập trung Pipeline MLOps (`reports/draft_v2/final_report.md` kèm 9 hình thực nghiệm/kiến trúc `01..09_*.png`, Data Card, Decision Log, Sequence/Flowchart).
+- [x] **Nâng cấp v0.2.0 — 3 lớp (`ham/spam/smishing`), đa nguồn & tiền xử lý 2 tầng:** tích hợp UCI + Mendeley `Dataset_10191.csv` (SHA-256) + auto-ingest `data/incoming/`, thêm `preprocess.py` (`clean_dataset` khử trùng + `TextPreprocessor` trong `sklearn.Pipeline`), chia 3 tập `train/val/test` (70/15/15, chọn ngưỡng trên `val` = `0.60`), Promotion Gate (`macro_f1` + `min_ham_specificity`), thêm `POST /reload`, `dvc.yaml` 3 stage (`download → preprocess → train`); đạt **`Macro-F1 = 0.9647`**, **`Ham Specificity = 0.9959`**, **`Log Loss = 0.0975`**, **50/50 pytest PASS**.

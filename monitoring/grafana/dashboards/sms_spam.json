@@ -1,0 +1,69 @@
+{
+  "title": "SMS Spam Detection - MLOps Monitoring",
+  "uid": "sms-spam-mlops",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Predictions / min by Label",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (label) (rate(sms_predictions_total[1m])) * 60",
+          "legendFormat": "{{label}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Inference Latency p95 (ms)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(sms_request_latency_seconds_bucket[5m]))) * 1000",
+          "legendFormat": "p95 {{endpoint}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Total Predictions",
+      "gridPos": { "x": 0, "y": 8, "w": 8, "h": 5 },
+      "targets": [
+        {
+          "expr": "sum(sms_predictions_total)",
+          "legendFormat": "Total"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Drift Status (0=OK, 1=DRIFT)",
+      "gridPos": { "x": 8, "y": 8, "w": 8, "h": 5 },
+      "targets": [
+        {
+          "expr": "sms_drift_detected",
+          "legendFormat": "Drift"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Threat Ratio (Spam + Smishing)",
+      "gridPos": { "x": 16, "y": 8, "w": 8, "h": 5 },
+      "targets": [
+        {
+          "expr": "sum(sms_predictions_total{label=~\"spam|smishing\"}) / clamp_min(sum(sms_predictions_total), 1)",
+          "legendFormat": "Threat share"
+        }
+      ]
+    }
+  ]
+}
