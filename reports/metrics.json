@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-12-18T04:52:01+00:00",
-  "run_id": "logreg_20261218-045201",
+  "timestamp": "2026-12-19T06:13:44+00:00",
+  "run_id": "logreg_20261219-061344",
   "seed": 42,
   "n_train": 4459,
   "n_test": 1115,
@@ -39,6 +39,12 @@
         0.4,
         0.5,
         0.6
+      ],
+      "learning_curve_fractions": [
+        0.25,
+        0.5,
+        0.75,
+        1.0
       ]
     },
     "promote": {
@@ -150,11 +156,49 @@
       "tn": 966
     }
   ],
+  "learning_curve": [
+    {
+      "fraction": 0.25,
+      "n_train": 1114,
+      "n_spam_train": 149,
+      "precision_spam": 1.0,
+      "recall_spam": 0.8322147651006712,
+      "f1_spam": 0.9084249084249084,
+      "pr_auc": 0.9694639743784024
+    },
+    {
+      "fraction": 0.5,
+      "n_train": 2229,
+      "n_spam_train": 299,
+      "precision_spam": 1.0,
+      "recall_spam": 0.8993288590604027,
+      "f1_spam": 0.9469964664310954,
+      "pr_auc": 0.9785461766848986
+    },
+    {
+      "fraction": 0.75,
+      "n_train": 3344,
+      "n_spam_train": 448,
+      "precision_spam": 0.9925925925925926,
+      "recall_spam": 0.8993288590604027,
+      "f1_spam": 0.9436619718309859,
+      "pr_auc": 0.9785736220815796
+    },
+    {
+      "fraction": 1.0,
+      "n_train": 4459,
+      "n_spam_train": 598,
+      "precision_spam": 0.9925925925925926,
+      "recall_spam": 0.8993288590604027,
+      "f1_spam": 0.9436619718309859,
+      "pr_auc": 0.9796982390955272
+    }
+  ],
   "promotion": {
-    "timestamp": "2026-12-18T04:52:03+00:00",
-    "run_id": "logreg_20261218-045201",
+    "timestamp": "2026-12-19T06:13:45+00:00",
+    "run_id": "logreg_20261219-061344",
     "model_name": "logreg",
-    "production_before": "logreg_20261218-045153",
+    "production_before": "logreg_20261218-050617",
     "metric": "f1_spam",
     "candidate_score": 0.9436619718309859,
     "production_score": 0.9436619718309859,

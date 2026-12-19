@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +17,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
+from sklearn.model_selection import StratifiedShuffleSplit
 
 from spam_detection import LABELS, POSITIVE_LABEL
 
@@ -83,6 +84,47 @@ def threshold_sweep(
                 "fn": int(fn),
                 "tp": int(tp),
                 "tn": int(tn),
+            }
+        )
+    return rows
+
+
+def compute_learning_curve(
+    pipeline_factory: Callable[[], object],
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    threshold: float = 0.5,
+    fractions: Sequence[float] = (0.25, 0.5, 0.75, 1.0),
+    seed: int = 42,
+) -> list[dict]:
+    """Evaluate metrics across increasing stratified subsets of ``train_df``."""
+    rows: list[dict] = []
+    test_texts = test_df["text"].tolist()
+    test_labels = test_df["label"]
+
+    for frac in fractions:
+        frac_f = float(frac)
+        if frac_f < 1.0:
+            splitter = StratifiedShuffleSplit(n_splits=1, train_size=frac_f, random_state=seed)
+            idx, _ = next(splitter.split(train_df, train_df["label"]))
+            subset = train_df.iloc[idx]
+        else:
+            subset = train_df
+
+        pipe = pipeline_factory()
+        pipe.fit(subset["text"], subset["label"])
+        y_proba = spam_proba(pipe, test_texts)
+        y_pred = np.where(y_proba >= threshold, POSITIVE_LABEL, LABELS[0])
+        m = evaluate(test_labels, y_pred, y_proba)
+        rows.append(
+            {
+                "fraction": round(frac_f, 2),
+                "n_train": int(len(subset)),
+                "n_spam_train": int((subset["label"] == POSITIVE_LABEL).sum()),
+                "precision_spam": m["precision"],
+                "recall_spam": m["recall"],
+                "f1_spam": m["f1"],
+                "pr_auc": m["pr_auc"],
             }
         )
     return rows
@@ -180,6 +222,28 @@ def save_evaluation_report(summary: dict, path: str | Path) -> Path:
                 f"{_fmt_metric(row.get('recall_spam'))} | "
                 f"**{_fmt_metric(row.get('f1_spam'))}** | "
                 f"{row.get('fp', 0)} | {row.get('fn', 0)} |"
+            )
+
+    lc = summary.get("learning_curve") or []
+    if lc:
+        lines.extend(
+            [
+                "",
+                f"## Learning Curve (`{serve_model}`)",
+                "",
+                "| Train % | Train rows | Spam rows | Precision (spam) "
+                "| Recall (spam) | F1 (spam) | PR-AUC |",
+                "|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for row in lc:
+            pct = int(round(float(row["fraction"]) * 100))
+            lines.append(
+                f"| {pct}% | {row['n_train']} | {row['n_spam_train']} | "
+                f"{_fmt_metric(row.get('precision_spam'))} | "
+                f"{_fmt_metric(row.get('recall_spam'))} | "
+                f"**{_fmt_metric(row.get('f1_spam'))}** | "
+                f"{_fmt_metric(row.get('pr_auc'))} |"
             )
 
     if results:

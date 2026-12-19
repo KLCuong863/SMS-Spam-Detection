@@ -24,6 +24,7 @@ from spam_detection import LABELS, POSITIVE_LABEL
 from spam_detection.data import download, load_data, split
 from spam_detection.drift import save_reference_features
 from spam_detection.evaluate import (
+    compute_learning_curve,
     evaluate,
     save_confusion_matrix,
     save_evaluation_report,
@@ -177,6 +178,16 @@ def run(cfg: DictConfig) -> dict:
     sweep_thresholds = list(cfg.train.get("threshold_sweep", [0.3, 0.4, 0.5, 0.6]))
     sweep_rows = threshold_sweep(test_df["label"], probas_by_model[serve], sweep_thresholds)
 
+    lc_fractions = list(cfg.train.get("learning_curve_fractions", [0.25, 0.5, 0.75, 1.0]))
+    lc_rows = compute_learning_curve(
+        lambda: build_pipeline(serve, cfg),
+        train_df,
+        test_df,
+        threshold=threshold,
+        fractions=lc_fractions,
+        seed=int(cfg.seed),
+    )
+
     run_id = f"{serve}_{now_utc.strftime('%Y%m%d-%H%M%S')}"
     candidates_dir = models_dir / "candidates"
     candidates_dir.mkdir(parents=True, exist_ok=True)
@@ -235,6 +246,7 @@ def run(cfg: DictConfig) -> dict:
         "config": OmegaConf.to_container(cfg, resolve=True),
         "results": results,
         "threshold_sweep": sweep_rows,
+        "learning_curve": lc_rows,
         "promotion": promotion,
     }
     (reports_dir / "metrics.json").write_text(

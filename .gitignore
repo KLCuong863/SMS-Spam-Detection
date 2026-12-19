@@ -27,6 +27,7 @@ reports/*.png
 reports/promotions/
 reports/drift_latest.json
 reports/reference_features.csv
+reports/test_plan.md
 logs/
 
 # Local notes & private AI agent context (LOCAL ONLY)
@@ -50,3 +51,4 @@ wandb/
 
 agents_rules.md
 prj tham khao/
+works/

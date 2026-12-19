@@ -2,7 +2,13 @@ import numpy as np
 import pytest
 
 from spam_detection.data import split
-from spam_detection.evaluate import evaluate, save_evaluation_report, spam_proba, threshold_sweep
+from spam_detection.evaluate import (
+    compute_learning_curve,
+    evaluate,
+    save_evaluation_report,
+    spam_proba,
+    threshold_sweep,
+)
 from spam_detection.model import build_pipeline
 
 
@@ -95,6 +101,26 @@ def test_save_evaluation_report_writes_markdown(tmp_path):
                 "fn": 1,
             },
         ],
+        "learning_curve": [
+            {
+                "fraction": 0.5,
+                "n_train": 40,
+                "n_spam_train": 6,
+                "precision_spam": 0.90,
+                "recall_spam": 0.85,
+                "f1_spam": 0.8743,
+                "pr_auc": 0.92,
+            },
+            {
+                "fraction": 1.0,
+                "n_train": 80,
+                "n_spam_train": 12,
+                "precision_spam": 0.95,
+                "recall_spam": 0.90,
+                "f1_spam": 0.9243,
+                "pr_auc": 0.96,
+            },
+        ],
         "promotion": {
             "metric": "f1_spam",
             "promoted": True,
@@ -109,7 +135,27 @@ def test_save_evaluation_report_writes_markdown(tmp_path):
     assert "0.9243" in content
     assert "| `logreg` | 17 | 0 | 1 | 2 |" in content
     assert "## Threshold Sensitivity" in content
+    assert "## Learning Curve" in content
+    assert "| 50% | 40 | 6 |" in content
     assert "PROMOTED" in content
+
+
+def test_compute_learning_curve_returns_rows_for_each_fraction(small_df, cfg):
+    train_df, test_df = split(small_df, test_size=cfg.test_size, seed=cfg.seed)
+    rows = compute_learning_curve(
+        lambda: build_pipeline("logreg", cfg),
+        train_df,
+        test_df,
+        threshold=cfg.threshold,
+        fractions=(0.5, 1.0),
+        seed=cfg.seed,
+    )
+    assert [r["fraction"] for r in rows] == [0.5, 1.0]
+    assert rows[0]["n_train"] < rows[1]["n_train"]
+    assert rows[1]["n_train"] == len(train_df)
+    for row in rows:
+        assert 0.0 <= row["f1_spam"] <= 1.0
+        assert 0.0 <= row["pr_auc"] <= 1.0
 
 
 def test_threshold_sweep_returns_rows_for_each_threshold(small_df, cfg):
