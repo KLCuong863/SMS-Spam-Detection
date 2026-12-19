@@ -29,7 +29,7 @@
 
 ![Benchmark độ trễ và thông lượng Serving 3 lớp](figures/07_serving_latency_benchmark.png)
 
-*Hình 4.1: Độ trễ p50/p95 (A) và thông lượng tin/giây (B) giữa chế độ Online và Batch cho mô hình 3 lớp.*
+*Hình 4.1: Độ trễ p50/p95 (A) và thông lượng tin/giây (B) giữa chế độ Online và Batch cho mô hình 3 lớp `v0.2.0`.*
 
 ---
 

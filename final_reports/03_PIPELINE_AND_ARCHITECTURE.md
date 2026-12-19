@@ -1,12 +1,12 @@
 # Chuyên đề 3: Kiến trúc Hệ thống & Thiết kế Pipeline MLOps Đầu-Cuối
 
-> Tài liệu đặc tả toàn bộ kiến trúc 10 thành phần, luồng Pipeline 6 bước khép kín, Stage Contract, hợp đồng giao diện 9 module, bảng Quyết định kỹ thuật (Decision Log), Ma trận 10 Failure Modes và luồng tương tác thời gian thực của hệ thống `SMS-Spam-Detection`.
+> Tài liệu đặc tả toàn bộ kiến trúc 10 thành phần, luồng Pipeline 6 bước khép kín, Stage Contract, hợp đồng giao diện 9 module, bảng Quyết định kỹ thuật (Decision Log), Ma trận 10 Failure Modes và luồng tương tác thời gian thực của hệ thống `SMS-Spam-Detection v0.2.0`.
 
 ---
 
 ## 1. Vòng đời Pipeline MLOps 6 bước Khép kín
 
-![Vòng đời Pipeline MLOps 6 bước](figures/09_mlops_pipeline_lifecycle.png)
+![Vòng đời Pipeline MLOps 6 bước v0.2.0](figures/09_mlops_pipeline_lifecycle.png)
 
 *Hình 3.1: Luồng vận hành chính đọc từ trái sang phải qua 6 bước (1 → 6) với hình thoi Promotion Gate đa tiêu chí và vòng phản hồi khép kín qua `data/incoming/` + `POST /reload`, hậu thuẫn bởi 2 lớp nền tảng (Tái lập/Phiên bản và CI/CD 2 Job).*
 
@@ -25,7 +25,7 @@
 
 ## 2. Kiến trúc Triển khai 10 Thành phần & Hợp đồng Giao diện
 
-![Kiến trúc tổng thể 10 thành phần hệ thống MLOps](figures/06_system_architecture.png)
+![Kiến trúc tổng thể 10 thành phần hệ thống MLOps v0.2.0](figures/06_system_architecture.png)
 
 *Hình 3.2: Triển khai 10 thành phần phần mềm: tầng Offline Ingestion/Preprocess/Train/Registry (hàng trên), tầng Online Serving/Monitoring/Drift chạy qua Docker Compose (hàng giữa) và lớp DVC/CI-CD (hàng dưới).*
 
@@ -88,7 +88,7 @@ sequenceDiagram
 
 ### 4.1 Các quyết định kiến trúc cốt lõi
 
-| # | Quyết định | Lựa chọn cài đặt | Lý do & Đánh đổi chấp nhận |
+| # | Quyết định | Lựa chọn cài đặt (`v0.2.0`) | Lý do & Đánh đổi chấp nhận |
 |---|---|---|---|
 | **1** | Nguồn dữ liệu bổ sung | Mendeley `Dataset_10191.csv` (3 lớp, SHA-256) thay vì NUS SMS (100% `ham`) | Bổ sung lớp `smishing` + 3.628 tin đe dọa duy nhất, không bị lệch 80:1 |
 | **2** | Xử lý trùng & xung đột | Khử 6.438 dòng trùng; tinh chỉnh 196 `uci:spam → smishing`; loại 232 xung đột mơ hồ | Đạt **0% overlap** giữa 3 tập `train/val/test`, tránh ảo điểm |

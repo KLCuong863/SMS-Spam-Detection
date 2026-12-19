@@ -30,8 +30,8 @@ DEFAULT_RAW_DIR = "data/raw"
 DEFAULT_FILE_NAME = "SMSSpamCollection"
 
 DEFAULT_MENDELEY_URL = (
-    "https://prod-dcd-datasets-public-files-eu-west-1.s3.eu-west-1.amazonaws.com/"
-    "6e042a3a-3f0c-4d15-b392-6dbbac628647"
+    "https://data.mendeley.com/public-files/datasets/vmg875v4xs/files/"
+    "f167b0a7-c411-45d4-9cbc-ee06c3b42753/file_downloaded"
 )
 DEFAULT_MENDELEY_FILE = "Dataset_10191.csv"
 DEFAULT_MENDELEY_SHA256 = "68f464b4276d6c7e6967fccadb48e443cf3330dd529bd750ff237db98c33d08e"
