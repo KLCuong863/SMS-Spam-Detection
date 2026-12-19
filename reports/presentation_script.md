@@ -34,7 +34,7 @@
 #### Slide 2: Kiến trúc Pipeline MLOps 6 bước khép kín
 - **Trên slide:** Sơ đồ Pipeline 6 bước (Nạp & Làm sạch → Huấn luyện 3 lớp & Chọn ngưỡng Val → Promotion Gate đa tiêu chí → Atomic Registry → Serving API + `POST /reload` → Giám sát & Drift 3 lớp + vòng lặp `data/incoming/`), 2 lớp hỗ trợ bên dưới (Hydra/DVC 3 stage & CI/CD 2 Job).
 - **Lời thoại gợi ý:**
-  > "Trên màn hình là toàn bộ luồng vận hành khép kín của hệ thống. Mã nguồn tổ chức theo `src`-layout (`src/spam_detection/`) gồm 8 module trách nhiệm rõ ràng (`data`, `preprocess`, `model`, `evaluate`, `registry`, `promote`, `drift`, `train`, `api`). Khi phát hiện trôi dữ liệu, kỹ sư chỉ cần thả dữ liệu mới vào thư mục `data/incoming/`, chạy lại huấn luyện — hệ thống tự làm sạch, qua Promotion Gate rồi gọi `POST /reload` cập nhật ngay trên API đang chạy."
+  > "Trên màn hình là toàn bộ luồng vận hành khép kín của hệ thống. Mã nguồn tổ chức theo `src`-layout (`src/spam_detection/`) gồm 9 module trách nhiệm rõ ràng (`data`, `preprocess`, `model`, `evaluate`, `registry`, `promote`, `drift`, `train`, `api`). Khi phát hiện trôi dữ liệu, kỹ sư chỉ cần thả dữ liệu mới vào thư mục `data/incoming/`, chạy lại huấn luyện — hệ thống tự làm sạch, qua Promotion Gate rồi gọi `POST /reload` cập nhật ngay trên API đang chạy."
 
 #### Slide 3: Quản lý môi trường & Chuẩn hóa chất lượng mã
 - **Trên slide:** `environment.yaml` (Python 3.11), `requirements.txt` (pinned), `.pre-commit-config.yaml` (6 hook), `.gitignore` (loại `data/`, `models/`, `outputs/`, `logs/`, `.env`).
@@ -111,12 +111,13 @@
 
 ### PHẦN 4: KIỂM THỬ 50 TESTS, DRIFT 3 LỚP & CI/CD — **Hà Ngọc Huy** (~2,5 phút)
 
-#### Slide 9: Bộ 50 bài test tự động & Drift Detection 3 lớp (`tests/`, `drift.py`)
+#### Slide 9: Bộ 50 bài test tự động, Độ phủ mã `78,1%` & Drift Detection 3 lớp (`tests/`, `drift.py`)
 - **Trên slide:**
-  - **50 tests across 7 files** (`pytest -v` chạy **~2,3s**, 48 fast offline tests chạy **1,44s**): bao phủ đa nguồn & `data/incoming/`, tiền xử lý 2 tầng (`test_preprocess.py`), 3 lớp & `select_best_threshold`, CSV LF history, Promotion Gate đa tiêu chí, Drift 3 lớp, `POST /reload` và test bảo mật **0% raw SMS**.
-  - **Drift Detection 3 lớp (`drift.py`):** KS 2 mẫu trên 5 đặc trưng ẩn danh + Chi-square trên phân phối 3 lớp `ham/spam/smishing` (đã chứng minh: Test thường `0/5` drift `p=0,999` vs Smishing Surge `5/5` drift `p<0,0001`).
+  - **50 tests across 7 files** (`pytest -v` chạy **~2,35s**, 48 fast offline tests chạy **1,44s**); **tổng độ phủ mã đo thực tế đạt `78,1%`** (`api.py` **98,4%**, `preprocess.py` **96,5%**, `evaluate.py` **95,0%**, `model.py` **92,0%**, `registry.py` **88,4%**, `drift.py` **82,8%**).
+  - **Khóa lỗi thực tế bằng regression test:** phát hiện và sửa lỗi ẩn `sklearn.metrics.log_loss` tự sắp xếp nhãn chuỗi theo bảng chữ cái (`1,9191 → 0,0975`), lỗi `OmegaConf` `${now:...}` ngoài Hydra CLI và lỗi CRLF trong `metrics_history.csv`.
+  - **Drift Detection 3 lớp (`drift.py`):** KS 2 mẫu trên 5 đặc trưng ẩn danh + Chi-square trên phân phối 3 lớp `ham/spam/smishing` (Test thường: `0/5` drift, `p=0,9993` — **0% báo động giả** vs Smishing Surge: `5/5` drift, `digit_ratio` tăng >2×, `has_url` tăng >5×, `D_KS = 0,25–0,44`, `p<0,0001`).
 - **Lời thoại gợi ý:**
-  > "Để kiểm chứng toàn diện pipeline 3 lớp, nhóm xây dựng **50 bài test tự động** trong 7 file test; 48 test nhanh chạy hoàn toàn offline chỉ mất **1,44 giây** nhờ dữ liệu tổng hợp 3 lớp và thư mục cô lập `tmp_path`. Bên cạnh đó, module `drift.py` kiểm định song song KS 2 mẫu và Chi-square 3 lớp trên log ẩn danh — coi Data Drift là cảnh báo theo dõi sớm, còn việc thay thế mô hình vẫn đi qua Promotion Gate để đảm bảo an toàn."
+  > "Để kiểm chứng toàn diện pipeline 3 lớp, nhóm xây dựng **50 bài test tự động** trong 7 file test đạt tổng độ phủ **`78,1%`** — trong đó riêng `api.py` phủ **98,4%** và `preprocess.py` phủ **96,5%**; 48 test nhanh chạy hoàn toàn offline chỉ mất **1,44 giây**. Đặc biệt, nhờ đối chiếu báo cáo và viết test hồi quy, nhóm đã bắt sống một lỗi ẩn rất nguy hiểm của `sklearn.metrics.log_loss` làm tráo cột xác suất `spam`/`smishing` khiến Log Loss vọt lên `1,92` trước khi sửa về `0,0975`. Bên cạnh đó, module `drift.py` kiểm định song song KS 2 mẫu và Chi-square 3 lớp trên log ẩn danh — ghi nhận 0% báo động giả trên dữ liệu thường và bắt chính xác 5/5 đặc trưng khi bùng phát smishing."
 
 #### Slide 10: Pipeline CI/CD 2 Job + Job Summary & DVC 3 Stage
 - **Trên slide:**
@@ -133,13 +134,13 @@
 
 ### PHẦN 5: TỔNG KẾT & HƯỚNG PHÁT TRIỂN — **Khổng Lê Cường** (~1 phút)
 
-#### Slide 11: Tổng kết, Hạn chế & Hướng phát triển
+#### Slide 11: Tổng kết, Mức độ Trưởng thành MLOps & Hướng phát triển
 - **Trên slide:**
-  - **Thành quả `v0.2.0`:** Hệ thống MLOps Level 2 CPU-only cho bài toán **3 lớp `ham / spam / smishing`**: đa nguồn SHA-256 + auto-ingest `data/incoming/`, tiền xử lý 2 tầng (`0% overlap`, 0% train–serve skew), chia 3 tập `70/15/15`, LogReg **`Macro-F1 = 0.9647`** (`Ham Spec 99,59%`, **`0` smishing lọt sang `ham`**), Promotion Gate đa tiêu chí, `POST /reload`, **50/50 tests**, Docker Compose + Drift 3 lớp + CI 2 job.
-  - **Hạn chế trung thực:** Dữ liệu vẫn là tiếng Anh (một phần Mendeley là mẫu tăng cường); chưa sinh `dvc.lock`, chưa chạy `conda` trên host và chưa thêm file luật cảnh báo `alerts.yml` cho Grafana.
-  - **Hướng mở rộng:** Bổ sung SMS tiếng Việt/đa ngữ qua `data/incoming/`, thêm file `alerts.yml` (Vàng/Đỏ) cho Grafana và script `replay` + `/feedback` khép kín.
+  - **Thành quả `v0.2.0` (~Level 1.8 theo Google Cloud MLOps Maturity Model):** Hoàn chỉnh Level 1 (Pipeline tự động, tái lập, Registry, Serving, Monitoring) + ~75% Level 2 (CI 2 Job, 50/50 tests `78,1%` cov, Job Summary, Promotion Gate đa tiêu chí, `POST /reload`). Champion `logreg` đạt **`Macro-F1 = 0.9647`** (`Ham Spec 99,59%`, **`0` smishing lọt sang `ham`**).
+  - **Hạn chế trung thực:** Dữ liệu vẫn là tiếng Anh; chưa sinh `dvc.lock`, chưa chạy `conda` trên host, độ phủ unit test của `train.py` còn thấp (`19,7%`, hiện kiểm chứng E2E qua CI), chưa thêm `alerts.yml` cho Grafana và chưa có CD tự động đẩy image lên Cloud.
+  - **Hướng mở rộng:** Bổ sung unit test cho `train.run()` (nâng coverage `> 88%`), thêm file `alerts.yml` (Vàng/Đỏ) + script `replay_traffic.py`, bổ sung SMS tiếng Việt qua `data/incoming/` và CD đẩy container lên GHCR / Cloud Run.
 - **Lời thoại gợi ý:**
-  > "Tổng kết lại, nhóm đã xây dựng hoàn chỉnh một hệ thống MLOps 3 lớp gọn nhẹ trên CPU đáp ứng trọn vòng đời từ dữ liệu đa nguồn, tiền xử lý 2 tầng, chọn ngưỡng độc lập, Promotion Gate đa tiêu chí, nạp nóng API đến giám sát drift ẩn danh và 50 test tự động. Nhóm cũng ghi nhận trung thực các hạng mục mở rộng tiếp theo như cảnh báo `alerts.yml` và dữ liệu tiếng Việt.
+  > "Tổng kết lại, đối chiếu theo thang trưởng thành của Google Cloud MLOps, dự án hiện đạt khoảng **Level 1.8** — hoàn thiện trọn vẹn Level 1 cùng phần lớn hạ tầng tự động hóa của Level 2 ngay trên CPU với 50 bài test đạt độ phủ 78,1%. Nhóm cũng đánh giá trung thực các khoảng trống còn lại để tiến lên Level 2 doanh nghiệp như bổ sung `alerts.yml`, nâng unit test cho `train.py`, mở rộng SMS tiếng Việt qua `data/incoming/` và tự động đẩy container lên Cloud.
   >
   > Em xin cảm ơn thầy và các bạn đã lắng nghe, nhóm em xin sẵn sàng trả lời câu hỏi ạ!"
 
@@ -159,6 +160,8 @@
 | 8 | **Tại sao Data Drift không tự động kích hoạt retrain ngay lập tức?** | Huy | Vì Data Drift (vd. tin nhắn dài hơn dịp lễ) chỉ là tín hiệu cảnh báo theo dõi (Warning), chưa chắc làm giảm chất lượng phân loại. Quyết định cập nhật production cần dữ liệu có nhãn mới và bắt buộc đi qua Promotion Gate để chứng minh mô hình mới thực sự tốt hơn. |
 | 9 | **Tại sao dùng file-based Registry thay vì MLflow Server và không dùng Airflow?** | Cường | Bài toán SMS chạy thuần CPU (artifact 461 KB, 50 test chạy ~2s, p50 API 3,56 ms). File registry nguyên tử + Hydra + `dvc.yaml` + `POST /reload` đủ đáp ứng MLOps Level 2 mà không tốn RAM/hạ tầng thừa cho PostgreSQL/MLflow/Airflow. |
 | 10 | **Nhóm đảm bảo tính tái lập và bảo mật dữ liệu bằng cách nào?** | Cường / Huy | Tái lập: pin version `requirements.txt`, `seed=42`, SHA-256 dữ liệu, Hydra snapshot, `Dockerfile` Python 3.11. Bảo mật: log chỉ 5 đặc trưng số ẩn danh vào `logs/requests.jsonl`, có unit test tự động khẳng định 0% raw SMS lọt ra log. |
+| 11 | **Dự án đang ở cấp độ nào theo Google Cloud MLOps Maturity Model và còn thiếu gì để lên Level 2 hoàn chỉnh?** | Cường | Đạt **~Level 1.8**: hoàn thành trọn Level 1 (pipeline tái lập, Registry, Serving, Monitoring) và ~75% Level 2 (CI 2 job, 50 tests `78,1%` cov, Job Summary, Promotion Gate, `POST /reload`). Còn thiếu: CD tự động lên GHCR/Cloud Run, `alerts.yml` Grafana, `dvc.lock` remote và vòng lặp tự động tái huấn luyện theo lịch (CT). |
+| 12 | **Trong quá trình triển khai, quy trình MLOps đã giúp nhóm bắt được lỗi thực tế nào đáng nhớ nhất?** | Huy / Bắc | (1) Kiểm toán báo cáo bắt sống lỗi ẩn `sklearn.metrics.log_loss` tự sắp xếp nhãn chuỗi theo bảng chữ cái làm tráo cột `spam`/`smishing` (`1,9191 → 0,0975`), đã khóa bằng test hồi quy `log_loss < 1.0`; (2) Kiểm toán dữ liệu chặn bẫy 100% `ham` của NUS SMS và khử 6.438 dòng trùng lặp đa nguồn; (3) Sửa lỗi `OmegaConf` `${now:...}` khi gọi ngoài Hydra CLI. |
 
 ---
 
