@@ -34,8 +34,9 @@ def evaluate_and_promote(
     model_name: str,
     candidate_path: str | Path,
     candidate_metrics: dict[str, Any],
-    metric_name: str = "f1_spam",
+    metric_name: str = "macro_f1",
     min_delta: float = 0.0,
+    min_ham_specificity: float | None = None,
     serve_file: str = "model.joblib",
     force: bool = False,
 ) -> dict[str, Any]:
@@ -52,6 +53,21 @@ def evaluate_and_promote(
             prod_score = float(raw_score)
 
     promoted, reason = decide(candidate_score, prod_score, min_delta=min_delta)
+
+    # Secondary safety guardrail: never promote a model that degrades ham specificity below floor
+    ham_spec = candidate_metrics.get("ham_specificity")
+    if (
+        promoted
+        and min_ham_specificity is not None
+        and ham_spec is not None
+        and float(ham_spec) < float(min_ham_specificity)
+    ):
+        promoted = False
+        reason = (
+            f"Candidate ham_specificity {float(ham_spec):.4f} < "
+            f"min_ham_specificity {float(min_ham_specificity):.4f} -> keep current production"
+        )
+
     if force and not promoted:
         promoted = True
         reason = f"FORCE override: {reason}"
@@ -75,6 +91,9 @@ def evaluate_and_promote(
         "candidate_score": candidate_score,
         "production_score": prod_score,
         "min_delta": float(min_delta),
+        "min_ham_specificity": (
+            float(min_ham_specificity) if min_ham_specificity is not None else None
+        ),
         "promoted": promoted,
         "reason": reason,
     }
@@ -91,8 +110,9 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     parser.add_argument("--run-id", required=True, help="Candidate run_id under models/candidates/")
     parser.add_argument("--models-dir", default="models")
     parser.add_argument("--reports-dir", default="reports")
-    parser.add_argument("--metric", default="f1_spam")
+    parser.add_argument("--metric", default="macro_f1")
     parser.add_argument("--min-delta", type=float, default=0.0)
+    parser.add_argument("--min-ham-specificity", type=float, default=None)
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
 
@@ -113,6 +133,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         candidate_metrics=meta["metrics"],
         metric_name=args.metric,
         min_delta=args.min_delta,
+        min_ham_specificity=args.min_ham_specificity,
         force=args.force,
     )
     print(json.dumps(decision, indent=2))

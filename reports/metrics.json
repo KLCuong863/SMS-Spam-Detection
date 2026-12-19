@@ -1,21 +1,92 @@
 {
-  "timestamp": "2026-12-18T04:52:01+00:00",
-  "run_id": "logreg_20261218-045201",
+  "timestamp": "2026-12-19T08:16:28+00:00",
+  "run_id": "logreg_20261219-081628",
   "seed": 42,
-  "n_train": 4459,
-  "n_test": 1115,
+  "labels": [
+    "ham",
+    "spam",
+    "smishing"
+  ],
+  "n_train": 6366,
+  "n_val": 1364,
+  "n_test": 1365,
   "serve_model": "logreg",
+  "selected_threshold": 0.6,
+  "data_manifest": {
+    "fingerprint_sha256": "097f0b3bf817088fc233ba3a4578c9f2e3178dbd53be1a833648faf2f811697f",
+    "total_raw_rows": 15765,
+    "sources": {
+      "uci": {
+        "path": "data/raw/SMSSpamCollection",
+        "rows": 5574,
+        "sha256": "7d039a24a6083ed9ef0f806ebad56bbb976e3aeb8de05669173bfdc4996c239d"
+      },
+      "mendeley": {
+        "path": "data/raw/Dataset_10191.csv",
+        "rows": 10191,
+        "sha256": "68f464b4276d6c7e6967fccadb48e443cf3330dd529bd750ff237db98c33d08e"
+      }
+    }
+  },
+  "cleaning": {
+    "n_input_rows": 15765,
+    "n_invalid_labels_dropped": 0,
+    "n_short_or_empty_dropped": 0,
+    "n_exact_duplicates_removed": 6438,
+    "n_cross_source_spam_to_smishing_refined": 196,
+    "n_label_conflict_rows_dropped": 232,
+    "n_output_rows": 9095,
+    "label_distribution": {
+      "ham": 4888,
+      "spam": 1876,
+      "smishing": 2331
+    },
+    "source_distribution": {
+      "mendeley": 7376,
+      "uci": 1719
+    }
+  },
   "config": {
     "seed": 42,
-    "test_size": 0.2,
+    "val_size": 0.15,
+    "test_size": 0.15,
     "threshold": 0.5,
     "data": {
-      "url": "https://archive.ics.uci.edu/static/public/228/sms+spam+collection.zip",
       "raw_dir": "data/raw",
-      "file_name": "SMSSpamCollection"
+      "processed_dir": "data/processed",
+      "incoming_dir": "data/incoming",
+      "sources": {
+        "uci": {
+          "enabled": true,
+          "url": "https://archive.ics.uci.edu/static/public/228/sms+spam+collection.zip",
+          "file_name": "SMSSpamCollection"
+        },
+        "mendeley": {
+          "enabled": true,
+          "url": "https://data.mendeley.com/public-files/datasets/vmg875v4xs/files/f167b0a7-c411-45d4-9cbc-ee06c3b42753/file_downloaded",
+          "file_name": "Dataset_10191.csv",
+          "sha256": "68f464b4276d6c7e6967fccadb48e443cf3330dd529bd750ff237db98c33d08e"
+        },
+        "incoming": {
+          "enabled": true
+        }
+      }
+    },
+    "preprocess": {
+      "unescape_html": true,
+      "normalize_unicode": true,
+      "deduplicate": true,
+      "conflict_strategy": "prefer_more_specific",
+      "min_chars": 2,
+      "replace_url": true,
+      "replace_email": true,
+      "replace_phone": true,
+      "replace_money": true,
+      "replace_numbers": true,
+      "replace_placeholders": true
     },
     "features": {
-      "max_features": 5000,
+      "max_features": 8000,
       "ngram_range": [
         1,
         2
@@ -26,7 +97,8 @@
     "models": {
       "logreg": {
         "C": 10.0,
-        "max_iter": 1000
+        "max_iter": 1000,
+        "class_weight": "balanced"
       },
       "naive_bayes": {
         "alpha": 0.1
@@ -34,16 +106,25 @@
     },
     "train": {
       "serve_model": "logreg",
+      "auto_select_threshold": true,
+      "min_ham_specificity": 0.98,
       "threshold_sweep": [
         0.3,
         0.4,
         0.5,
         0.6
+      ],
+      "learning_curve_fractions": [
+        0.25,
+        0.5,
+        0.75,
+        1.0
       ]
     },
     "promote": {
-      "metric": "f1_spam",
+      "metric": "macro_f1",
       "min_delta": 0.0,
+      "min_ham_specificity": 0.95,
       "force": false
     },
     "drift": {
@@ -62,48 +143,118 @@
       "project": "sms-spam-detection"
     }
   },
+  "val_results": {
+    "logreg": {
+      "macro_f1": 0.9503962186231766,
+      "ham_specificity": 0.9959072305593452,
+      "pr_auc_macro": 0.9823967935844274,
+      "accuracy": 0.9648093841642229
+    },
+    "naive_bayes": {
+      "macro_f1": 0.9201806808894991,
+      "ham_specificity": 0.9959072305593452,
+      "pr_auc_macro": 0.9592091845382752,
+      "accuracy": 0.9435483870967742
+    }
+  },
   "results": {
     "logreg": {
-      "precision_spam": 0.9925925925925926,
-      "recall_spam": 0.8993288590604027,
-      "f1_spam": 0.9436619718309859,
-      "specificity": 0.9989648033126294,
-      "roc_auc": 0.9922186557727847,
-      "pr_auc": 0.9796982390955272,
-      "log_loss": 0.05303849153933688,
-      "accuracy": 0.9856502242152466,
-      "threshold": 0.5,
-      "n_test": 1115,
+      "macro_precision": 0.9649734001771965,
+      "macro_recall": 0.9644196730152882,
+      "macro_f1": 0.964681416709506,
+      "weighted_f1": 0.9743481802891568,
+      "ham_specificity": 0.9959128065395095,
+      "roc_auc_ovr": 0.9939157508079141,
+      "pr_auc_macro": 0.9846464070907923,
+      "log_loss": 0.09750716604395396,
+      "accuracy": 0.9743589743589743,
+      "per_class": {
+        "ham": {
+          "precision": 0.9932065217391305,
+          "recall": 0.9959128065395095,
+          "f1": 0.9945578231292517,
+          "support": 734
+        },
+        "spam": {
+          "precision": 0.9363957597173145,
+          "recall": 0.9430604982206405,
+          "f1": 0.9397163120567376,
+          "support": 281
+        },
+        "smishing": {
+          "precision": 0.9653179190751445,
+          "recall": 0.9542857142857143,
+          "f1": 0.9597701149425287,
+          "support": 350
+        }
+      },
+      "threshold": 0.6,
+      "n_test": 1365,
       "confusion_matrix": [
         [
-          965,
+          731,
+          2,
           1
         ],
         [
-          15,
-          134
+          5,
+          265,
+          11
+        ],
+        [
+          0,
+          16,
+          334
         ]
       ]
     },
     "naive_bayes": {
-      "precision_spam": 0.9779411764705882,
-      "recall_spam": 0.8926174496644296,
-      "f1_spam": 0.9333333333333333,
-      "specificity": 0.9968944099378882,
-      "roc_auc": 0.9886336793252463,
-      "pr_auc": 0.9712491000473874,
-      "log_loss": 0.057658660263793245,
-      "accuracy": 0.9829596412556054,
-      "threshold": 0.5,
-      "n_test": 1115,
+      "macro_precision": 0.951346718281952,
+      "macro_recall": 0.950899958303839,
+      "macro_f1": 0.9511225425669115,
+      "weighted_f1": 0.9648159235879123,
+      "ham_specificity": 0.9945504087193461,
+      "roc_auc_ovr": 0.9895778765037334,
+      "pr_auc_macro": 0.9762991006414449,
+      "log_loss": 0.15803376727249366,
+      "accuracy": 0.9648351648351648,
+      "per_class": {
+        "ham": {
+          "precision": 0.9931972789115646,
+          "recall": 0.9945504087193461,
+          "f1": 0.9938733832539143,
+          "support": 734
+        },
+        "spam": {
+          "precision": 0.9181494661921709,
+          "recall": 0.9181494661921709,
+          "f1": 0.9181494661921709,
+          "support": 281
+        },
+        "smishing": {
+          "precision": 0.9426934097421203,
+          "recall": 0.94,
+          "f1": 0.9413447782546495,
+          "support": 350
+        }
+      },
+      "threshold": 0.6,
+      "n_test": 1365,
       "confusion_matrix": [
         [
-          963,
-          3
+          730,
+          2,
+          2
         ],
         [
-          16,
-          133
+          5,
+          258,
+          18
+        ],
+        [
+          0,
+          21,
+          329
         ]
       ]
     }
@@ -111,54 +262,97 @@
   "threshold_sweep": [
     {
       "threshold": 0.3,
-      "precision_spam": 0.972027972027972,
-      "recall_spam": 0.9328859060402684,
-      "f1_spam": 0.952054794520548,
-      "fp": 4,
-      "fn": 10,
-      "tp": 139,
-      "tn": 962
+      "macro_f1": 0.9454899688646293,
+      "ham_specificity": 0.9836289222373806,
+      "spam_f1": 0.9097345132743363,
+      "smishing_f1": 0.9363507779349364,
+      "ham_fp": 12,
+      "threat_fn": 2
     },
     {
       "threshold": 0.4,
-      "precision_spam": 0.9785714285714285,
-      "recall_spam": 0.9194630872483222,
-      "f1_spam": 0.9480968858131488,
-      "fp": 3,
-      "fn": 12,
-      "tp": 137,
-      "tn": 963
+      "macro_f1": 0.9469291904440819,
+      "ham_specificity": 0.9877216916780355,
+      "spam_f1": 0.9126559714795008,
+      "smishing_f1": 0.9363507779349364,
+      "ham_fp": 9,
+      "threat_fn": 3
     },
     {
       "threshold": 0.5,
-      "precision_spam": 0.9925925925925926,
-      "recall_spam": 0.8993288590604027,
-      "f1_spam": 0.9436619718309859,
-      "fp": 1,
-      "fn": 15,
-      "tp": 134,
-      "tn": 965
+      "macro_f1": 0.94760131187975,
+      "ham_specificity": 0.9890859481582538,
+      "spam_f1": 0.9126559714795008,
+      "smishing_f1": 0.9376770538243626,
+      "ham_fp": 8,
+      "threat_fn": 3
     },
     {
       "threshold": 0.6,
-      "precision_spam": 1.0,
-      "recall_spam": 0.8859060402684564,
-      "f1_spam": 0.9395017793594306,
-      "fp": 0,
-      "fn": 17,
-      "tp": 132,
-      "tn": 966
+      "macro_f1": 0.9503962186231766,
+      "ham_specificity": 0.9959072305593452,
+      "spam_f1": 0.9156193895870736,
+      "smishing_f1": 0.9403409090909091,
+      "ham_fp": 3,
+      "threat_fn": 4
+    }
+  ],
+  "learning_curve": [
+    {
+      "fraction": 0.25,
+      "n_train": 1591,
+      "n_spam_train": 328,
+      "n_smishing_train": 408,
+      "macro_f1": 0.9322338092564553,
+      "ham_specificity": 0.9931880108991825,
+      "spam_f1": 0.8857644991212654,
+      "smishing_f1": 0.9177489177489178,
+      "pr_auc_macro": 0.953809982402635
+    },
+    {
+      "fraction": 0.5,
+      "n_train": 3183,
+      "n_spam_train": 657,
+      "n_smishing_train": 816,
+      "macro_f1": 0.9456135161921367,
+      "ham_specificity": 0.9931880108991825,
+      "spam_f1": 0.9087719298245615,
+      "smishing_f1": 0.936231884057971,
+      "pr_auc_macro": 0.9660274428666068
+    },
+    {
+      "fraction": 0.75,
+      "n_train": 4774,
+      "n_spam_train": 985,
+      "n_smishing_train": 1224,
+      "macro_f1": 0.9523874872609444,
+      "ham_specificity": 0.9959128065395095,
+      "spam_f1": 0.9200710479573713,
+      "smishing_f1": 0.943884892086331,
+      "pr_auc_macro": 0.9757225292150316
+    },
+    {
+      "fraction": 1.0,
+      "n_train": 6366,
+      "n_spam_train": 1313,
+      "n_smishing_train": 1632,
+      "macro_f1": 0.964681416709506,
+      "ham_specificity": 0.9959128065395095,
+      "spam_f1": 0.9397163120567376,
+      "smishing_f1": 0.9597701149425287,
+      "pr_auc_macro": 0.9846464070907923
     }
   ],
   "promotion": {
-    "timestamp": "2026-12-18T04:52:03+00:00",
-    "run_id": "logreg_20261218-045201",
+    "timestamp": "2026-12-19T08:17:30+00:00",
+    "run_id": "logreg_20261219-081628",
     "model_name": "logreg",
-    "production_before": "logreg_20261218-045153",
-    "metric": "f1_spam",
-    "candidate_score": 0.9436619718309859,
-    "production_score": 0.9436619718309859,
+    "production_before": "logreg_20261219-081425",
+    "metric": "macro_f1",
+    "candidate_score": 0.964681416709506,
+    "production_score": 0.964681416709506,
     "min_delta": 0.0,
+    "min_ham_specificity": 0.95,
     "promoted": true,
     "reason": "Candidate delta +0.0000 >= min_delta 0.0000 -> promote"
   }

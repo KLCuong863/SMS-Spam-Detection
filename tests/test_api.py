@@ -4,12 +4,13 @@ import joblib
 import pytest
 from fastapi.testclient import TestClient
 
+from spam_detection import LABELS
 from spam_detection.api import MAX_BATCH_SIZE, app
 
 
 @pytest.fixture
 def client(trained_pipeline, cfg, tmp_path, monkeypatch):
-    """Create isolated temporary model, request log, and drift paths for API tests."""
+    """Create isolated temporary model, request log, and drift paths for 3-class API tests."""
     model_path = tmp_path / "model.joblib"
     log_path = tmp_path / "requests.jsonl"
     drift_path = tmp_path / "drift_latest.json"
@@ -17,8 +18,10 @@ def client(trained_pipeline, cfg, tmp_path, monkeypatch):
         {
             "pipeline": trained_pipeline,
             "model_name": "logreg",
+            "labels": list(LABELS),
             "threshold": cfg.threshold,
             "run_id": "logreg_test",
+            "data_fingerprint": "deadbeef1234",
         },
         model_path,
     )
@@ -26,6 +29,7 @@ def client(trained_pipeline, cfg, tmp_path, monkeypatch):
     monkeypatch.setenv("REQUEST_LOG_PATH", str(log_path))
     monkeypatch.setenv("DRIFT_REPORT_PATH", str(drift_path))
     with TestClient(app) as test_client:
+        test_client.model_path = model_path  # type: ignore[attr-defined]
         test_client.log_path = log_path  # type: ignore[attr-defined]
         test_client.drift_path = drift_path  # type: ignore[attr-defined]
         yield test_client
@@ -37,6 +41,7 @@ def test_health(client):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["model_name"] == "logreg"
+    assert body["labels"] == list(LABELS)
 
 
 def test_model_info(client):
@@ -44,8 +49,33 @@ def test_model_info(client):
     assert resp.status_code == 200
     body = resp.json()
     assert body["model_name"] == "logreg"
+    assert body["labels"] == list(LABELS)
     assert body["threshold"] == 0.5
     assert body["run_id"] == "logreg_test"
+    assert body["data_fingerprint"] == "deadbeef1234"
+
+
+def test_hot_reload_endpoint(client, trained_pipeline):
+    joblib.dump(
+        {
+            "pipeline": trained_pipeline,
+            "model_name": "logreg",
+            "labels": list(LABELS),
+            "threshold": 0.4,
+            "run_id": "logreg_v2",
+        },
+        client.model_path,
+    )
+    resp = client.post("/reload")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "reloaded"
+    assert body["run_id"] == "logreg_v2"
+    assert body["threshold"] == 0.4
+
+    info = client.get("/model").json()
+    assert info["run_id"] == "logreg_v2"
+    assert info["threshold"] == 0.4
 
 
 def test_drift_endpoint_without_and_with_report(client):
@@ -65,7 +95,8 @@ def test_drift_endpoint_without_and_with_report(client):
 @pytest.mark.parametrize(
     "text",
     [
-        "WINNER!! Claim your free cash prize now, call now!",
+        "WINNER!! Claim your free cash prize now!",
+        "URGENT: Verify your bank account at http://secure-bank-check.com or call 09061701461",
         "Are we still meeting for lunch at noon?",
     ],
 )
@@ -73,10 +104,19 @@ def test_predict_valid_input(client, text):
     resp = client.post("/predict", json={"text": text})
     assert resp.status_code == 200
     body = resp.json()
-    assert set(body) == {"label", "spam_probability", "model_name", "latency_ms"}
-    assert body["label"] in {"ham", "spam"}
-    assert 0.0 <= body["spam_probability"] <= 1.0
-    assert body["spam_probability"] == round(body["spam_probability"], 4)
+    assert set(body) == {
+        "label",
+        "confidence",
+        "threat_probability",
+        "probabilities",
+        "model_name",
+        "latency_ms",
+    }
+    assert body["label"] in set(LABELS)
+    assert set(body["probabilities"]) == set(LABELS)
+    assert 0.0 <= body["confidence"] <= 1.0
+    assert 0.0 <= body["threat_probability"] <= 1.0
+    assert body["confidence"] == round(body["confidence"], 4)
     assert body["model_name"] == "logreg"
     assert body["latency_ms"] >= 0.0
 
@@ -91,7 +131,7 @@ def test_predict_logs_anonymous_metadata_only_never_raw_text(client):
     entry = json.loads(raw_log.strip().splitlines()[-1])
     assert "text" not in entry
     assert entry["n_chars"] == len(f"Hi mom, {secret_phrase}")
-    assert entry["label"] in {"ham", "spam"}
+    assert entry["label"] in set(LABELS)
 
 
 def test_metrics_endpoint_exposes_prometheus_metrics(client):
@@ -114,7 +154,8 @@ def test_predict_invalid_input_returns_422(client, payload):
 
 def test_predict_batch_valid_input(client):
     texts = [
-        "WINNER!! Claim your free cash prize now, call now!",
+        "WINNER!! Claim your free cash prize now!",
+        "URGENT verify bank account at http://bad.example",
         "Are we still meeting for lunch at noon?",
     ]
     resp = client.post("/predict/batch", json={"texts": texts})
@@ -125,10 +166,9 @@ def test_predict_batch_valid_input(client):
     assert body["latency_ms"] >= 0.0
     assert len(body["predictions"]) == len(texts)
     for item in body["predictions"]:
-        assert set(item) == {"label", "spam_probability"}
-        assert item["label"] in {"ham", "spam"}
-        assert 0.0 <= item["spam_probability"] <= 1.0
-        assert item["spam_probability"] == round(item["spam_probability"], 4)
+        assert set(item) == {"label", "confidence", "threat_probability", "probabilities"}
+        assert item["label"] in set(LABELS)
+        assert set(item["probabilities"]) == set(LABELS)
 
 
 @pytest.mark.parametrize(

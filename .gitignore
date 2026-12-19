@@ -14,9 +14,12 @@ dist/
 .env.*
 !.env.example
 
-# Data (do not commit raw data)
+# Data (do not commit raw or processed data)
 data/*
 !data/.gitkeep
+!data/incoming/
+data/incoming/*
+!data/incoming/.gitkeep
 
 # Model artifacts
 models/*
@@ -27,6 +30,8 @@ reports/*.png
 reports/promotions/
 reports/drift_latest.json
 reports/reference_features.csv
+reports/test_plan.md
+reports/draft_v2/
 logs/
 
 # Local notes & private AI agent context (LOCAL ONLY)
@@ -50,3 +55,4 @@ wandb/
 
 agents_rules.md
 prj tham khao/
+works/

@@ -1,14 +1,40 @@
 seed: 42
-test_size: 0.2
+val_size: 0.15
+test_size: 0.15
 threshold: 0.5
 
 data:
-  url: https://archive.ics.uci.edu/static/public/228/sms+spam+collection.zip
   raw_dir: data/raw
-  file_name: SMSSpamCollection
+  processed_dir: data/processed
+  incoming_dir: data/incoming
+  sources:
+    uci:
+      enabled: true
+      url: https://archive.ics.uci.edu/static/public/228/sms+spam+collection.zip
+      file_name: SMSSpamCollection
+    mendeley:
+      enabled: true
+      url: https://data.mendeley.com/public-files/datasets/vmg875v4xs/files/f167b0a7-c411-45d4-9cbc-ee06c3b42753/file_downloaded
+      file_name: Dataset_10191.csv
+      sha256: 68f464b4276d6c7e6967fccadb48e443cf3330dd529bd750ff237db98c33d08e
+    incoming:
+      enabled: true
+
+preprocess:
+  unescape_html: true
+  normalize_unicode: true
+  deduplicate: true
+  conflict_strategy: prefer_more_specific
+  min_chars: 2
+  replace_url: true
+  replace_email: true
+  replace_phone: true
+  replace_money: true
+  replace_numbers: true
+  replace_placeholders: true
 
 features:
-  max_features: 5000
+  max_features: 8000
   ngram_range: [1, 2]
   lowercase: true
   sublinear_tf: true
@@ -17,16 +43,21 @@ models:
   logreg:
     C: 10.0
     max_iter: 1000
+    class_weight: balanced
   naive_bayes:
     alpha: 0.1
 
 train:
   serve_model: logreg
+  auto_select_threshold: true
+  min_ham_specificity: 0.98
   threshold_sweep: [0.3, 0.4, 0.5, 0.6]
+  learning_curve_fractions: [0.25, 0.5, 0.75, 1.0]
 
 promote:
-  metric: f1_spam
+  metric: macro_f1
   min_delta: 0.0
+  min_ham_specificity: 0.95
   force: false
 
 drift:

@@ -21,7 +21,7 @@ Dự án nhóm môn **MLOps (IT5414)**: xây dựng pipeline end-to-end để hu
 Dự án xây dựng một **pipeline MLOps tự động** để huấn luyện, kiểm thử, đóng gói và phục vụ (serving) mô hình phân loại tin nhắn SMS.
 
 - **Đầu vào:** nội dung một tin nhắn SMS (hoặc danh sách tin nhắn ở chế độ batch).
-- **Đầu ra:** nhãn `ham` (bình thường) hoặc `spam`, kèm xác suất `P(spam)` và độ trễ suy luận (`latency_ms`).
+- **Đầu ra:** nhãn 3 lớp `ham` (bình thường), `spam` (quảng cáo/rác) hoặc `smishing` (lừa đảo SMS), kèm phân bố xác suất `probabilities`, độ tin cậy `confidence`, xác suất đe dọa `threat_probability = P(spam) + P(smishing)` và độ trễ suy luận (`latency_ms`).
 
 Mọi bước từ tải dữ liệu, chia train/test, huấn luyện, đánh giá đến build Docker image đều được cấu hình hóa và chạy lại được bằng một lệnh, đồng thời được kiểm tra tự động trên CI mỗi lần push/pull request. Nhóm **ưu tiên quy trình tái lập (reproducibility)** – cố định seed, pin version thư viện, tách config khỏi code – hơn là chạy đua độ chính xác. Mô hình cuối cùng được phục vụ qua REST API (`POST /predict`, `POST /predict/batch`) đóng gói trong Docker để có thể triển khai nhất quán trên mọi môi trường.
 
@@ -68,47 +68,31 @@ flowchart LR
     class M,DR,I monitor
 ```
 
-## C. Dữ liệu
+## C. Dữ liệu & Tiền xử lý 2 tầng
 
-- **Nguồn:** [SMS Spam Collection – UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/228/sms+spam+collection), tải tự động từ `https://archive.ics.uci.edu/static/public/228/sms+spam+collection.zip`. File `SMSSpamCollection` dạng tab-separated, 2 cột: nhãn (`ham`/`spam`) và nội dung tin nhắn.
-- **Số lượng:** 5.574 tin nhắn tiếng Anh, gồm 4.827 `ham` và 747 `spam` → **tỷ lệ spam ≈ 13,4%** (mất cân bằng lớp).
-- **Chia train/test:** stratified 80/20 với `random_state = seed = 42` (lấy từ config) → 4.459 mẫu train, 1.115 mẫu test (149 spam). Stratify giữ tỷ lệ spam gần như bằng nhau ở hai tập. TF-IDF chỉ được fit trên tập train (nằm trong `Pipeline`).
-- **Không commit dữ liệu thô:** `data/` được đưa vào `.gitignore`; dữ liệu được tải lại bằng `python -m spam_detection.data`.
-- **Vì sao dùng F1 thay vì accuracy:** do chỉ ~13% là spam, một mô hình "luôn đoán ham" đã đạt accuracy ~87% nhưng hoàn toàn vô dụng. Vì vậy nhóm dùng **precision, recall và F1 của lớp `spam`** làm metric chính (F1 cân bằng giữa việc bắt được spam – recall – và không chặn nhầm tin nhắn thật – precision). Accuracy chỉ được báo cáo để tham khảo.
+- **Đa nguồn tự động (`data.py`):**
+  1. [UCI SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) (`SMSSpamCollection`, 5.574 dòng: `ham`/`spam`).
+  2. [Mendeley Balanced Spam & Smishing Dataset](https://data.mendeley.com/datasets/vmg875v4xs/1) (`Dataset_10191.csv`, 10.191 dòng: `ham`/`spam`/`smishing`, xác thực toàn vẹn SHA-256).
+  3. **Auto-ingest `data/incoming/*.{csv,tsv,jsonl}`:** chỉ cần thả thêm file dữ liệu mới vào `data/incoming/` và chạy lại `python -m spam_detection.train`, pipeline tự động nạp, làm sạch, tính lại SHA-256 fingerprint và đưa qua Promotion Gate.
+- **Tiền xử lý 2 tầng (`preprocess.py`):**
+  - **Tầng 1 (Offline):** giải mã HTML entities (`&lt;#&gt;`, `&amp;`), chuẩn hóa Unicode NFKC, khử **6.438 dòng trùng nguyên văn**, tinh chỉnh **196 dòng `uci:spam → smishing`**, loại **232 dòng xung đột mơ hồ** → thu về **9.095 tin duy nhất (0% overlap giữa các tập)**: `4.888 ham` (53,7%), `1.876 spam` (20,6%), `2.331 smishing` (25,6%), xuất `reports/cleaning_report.json`.
+  - **Tầng 2 (Online trong `sklearn.Pipeline`):** `TextPreprocessor` chuẩn hóa `__URL__`, `__EMAIL__`, `__PHONE__`, `__MONEY__`, `__NUM__`, `__PLACEHOLDER__` ngay trước `TfidfVectorizer` — đồng bộ 100% giữa huấn luyện và FastAPI serving.
+- **Chia 3 tập Stratified 70/15/15 (`seed = 42`):** **Train 6.366** / **Val 1.364** (chọn ngưỡng độc lập) / **Test 1.365** (giữ kín hoàn toàn).
 
-## D. Các mô hình dự kiến
+## D. Các mô hình & Kết quả thực tế (3 lớp — Test 1.365 mẫu, seed 42)
 
-| Mô hình | Vai trò | Siêu tham số chính (trong `conf/config.yaml`) |
-|---------|---------|-----------------------------------------------|
-| TF-IDF + **Logistic Regression** | Baseline, mô hình được phục vụ qua API | `C=10.0`, `max_iter=1000`, `random_state=seed` |
-| TF-IDF + **Multinomial Naive Bayes** | Mô hình so sánh | `alpha=0.1` |
+| Mô hình | **Macro-F1** | Weighted-F1 | Ham Specificity | Spam F1 | Smishing F1 | ROC-AUC (OvR) | PR-AUC (Macro) | Log Loss | Accuracy |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Prep + TF-IDF + Logistic Regression** (`C=10.0, balanced`) | **0.9647** | **0.9743** | **0.9959** | **0.9397** | **0.9598** | **0.9939** | **0.9846** | **0.0975** | **0.9744** |
+| Prep + TF-IDF + Multinomial NB (`alpha=0.1`) | 0.9511 | 0.9648 | 0.9946 | 0.9181 | 0.9413 | 0.9896 | 0.9763 | 0.1580 | 0.9648 |
 
-Tham số TF-IDF dùng chung: `max_features=5000`, `ngram_range=[1, 2]`, `lowercase=true`, `sublinear_tf=true`. Ngưỡng quyết định trên P(spam): `threshold=0.5`. Seed: `42`.
+Ma trận nhầm lẫn 3×3 của `logreg` trên tập test (ngưỡng đe dọa chọn tự động trên `val` = `0.60`, chi tiết xem [reports/evaluation_report.md](reports/evaluation_report.md) và [reports/project_report.md](reports/project_report.md)):
 
-### Kết quả thực tế (tập test 1.115 mẫu, seed 42)
-
-Kết quả từ lần chạy `python -m spam_detection.train` (chi tiết xem [reports/evaluation_report.md](reports/evaluation_report.md), [reports/metrics.json](reports/metrics.json) và báo cáo tổng hợp [reports/project_report.md](reports/project_report.md)):
-
-| Mô hình | Precision (spam) | Recall (spam) | **F1 (spam)** | Specificity (ham) | ROC-AUC | PR-AUC | Log Loss | Accuracy (tham khảo) |
-|---------|---:|---:|---:|---:|---:|---:|---:|---:|
-| TF-IDF + Logistic Regression | 0.9926 | 0.8993 | **0.9437** | 0.9990 | 0.9922 | 0.9797 | 0.0530 | 0.9857 |
-| TF-IDF + Multinomial NB | 0.9779 | 0.8926 | **0.9333** | 0.9969 | 0.9886 | 0.9712 | 0.0577 | 0.9830 |
-
-Confusion matrix (hàng = nhãn thật, cột = dự đoán):
-
-| Logistic Regression | pred_ham | pred_spam | | Naive Bayes | pred_ham | pred_spam |
-|---|---|---|---|---|---|---|
-| **true_ham** | 965 | 1 | | **true_ham** | 963 | 3 |
-| **true_spam** | 15 | 134 | | **true_spam** | 16 | 133 |
-
-Quét ngưỡng quyết định trên `logreg` (tính trực tiếp từ `P(spam)`, xem `reports/evaluation_report.md`):
-
-| Ngưỡng `P(spam)` | Precision (spam) | Recall (spam) | **F1 (spam)** | FP (`ham→spam`) | FN (`spam→ham`) |
-|---:|---:|---:|---:|---:|---:|
-| 0.30 | 0.9720 | 0.9329 | **0.9521** | 4 | 10 |
-| 0.40 | 0.9786 | 0.9195 | 0.9481 | 3 | 12 |
-| **0.50** *(mặc định)* | 0.9926 | 0.8993 | 0.9437 | 1 | 15 |
-| 0.60 | 1.0000 | 0.8859 | 0.9395 | 0 | 17 |
+| True \ Pred | `ham` | `spam` | `smishing` |
+|---|---:|---:|---:|
+| **`ham`** | **731** | 2 | 1 |
+| **`spam`** | 5 | **265** | 11 |
+| **`smishing`** | **0** | 16 | **334** |
 
 ---
 
