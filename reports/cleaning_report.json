@@ -1,0 +1,60 @@
+{
+  "timestamp": "2026-12-19T08:16:28+00:00",
+  "seed": 42,
+  "split": {
+    "val_size": 0.15,
+    "test_size": 0.15,
+    "n_train": 6366,
+    "n_val": 1364,
+    "n_test": 1365,
+    "train_labels": {
+      "ham": 3421,
+      "spam": 1313,
+      "smishing": 1632
+    },
+    "val_labels": {
+      "ham": 733,
+      "spam": 282,
+      "smishing": 349
+    },
+    "test_labels": {
+      "ham": 734,
+      "spam": 281,
+      "smishing": 350
+    }
+  },
+  "data_manifest": {
+    "fingerprint_sha256": "097f0b3bf817088fc233ba3a4578c9f2e3178dbd53be1a833648faf2f811697f",
+    "total_raw_rows": 15765,
+    "sources": {
+      "uci": {
+        "path": "data/raw/SMSSpamCollection",
+        "rows": 5574,
+        "sha256": "7d039a24a6083ed9ef0f806ebad56bbb976e3aeb8de05669173bfdc4996c239d"
+      },
+      "mendeley": {
+        "path": "data/raw/Dataset_10191.csv",
+        "rows": 10191,
+        "sha256": "68f464b4276d6c7e6967fccadb48e443cf3330dd529bd750ff237db98c33d08e"
+      }
+    }
+  },
+  "cleaning": {
+    "n_input_rows": 15765,
+    "n_invalid_labels_dropped": 0,
+    "n_short_or_empty_dropped": 0,
+    "n_exact_duplicates_removed": 6438,
+    "n_cross_source_spam_to_smishing_refined": 196,
+    "n_label_conflict_rows_dropped": 232,
+    "n_output_rows": 9095,
+    "label_distribution": {
+      "ham": 4888,
+      "spam": 1876,
+      "smishing": 2331
+    },
+    "source_distribution": {
+      "mendeley": 7376,
+      "uci": 1719
+    }
+  }
+}

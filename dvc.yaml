@@ -8,12 +8,37 @@ stages:
           - data
     outs:
       - data/raw/SMSSpamCollection
+      - data/raw/Dataset_10191.csv
+
+  preprocess:
+    cmd: python -m spam_detection.preprocess
+    deps:
+      - data/raw/SMSSpamCollection
+      - data/raw/Dataset_10191.csv
+      - src/spam_detection/data.py
+      - src/spam_detection/preprocess.py
+    params:
+      - conf/config.yaml:
+          - seed
+          - val_size
+          - test_size
+          - data
+          - preprocess
+    outs:
+      - data/processed/train.csv
+      - data/processed/val.csv
+      - data/processed/test.csv
+    metrics:
+      - reports/cleaning_report.json:
+          cache: false
 
   train:
     cmd: python -m spam_detection.train
     deps:
-      - data/raw/SMSSpamCollection
-      - src/spam_detection/data.py
+      - data/processed/train.csv
+      - data/processed/val.csv
+      - data/processed/test.csv
+      - src/spam_detection/preprocess.py
       - src/spam_detection/model.py
       - src/spam_detection/evaluate.py
       - src/spam_detection/promote.py
@@ -23,8 +48,10 @@ stages:
     params:
       - conf/config.yaml:
           - seed
+          - val_size
           - test_size
           - threshold
+          - preprocess
           - features
           - models
           - train

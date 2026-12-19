@@ -3,8 +3,8 @@
 > **Tài liệu sống (Living Report):** Báo cáo này tổng hợp toàn bộ kiến trúc, công nghệ, mô hình, siêu tham số, dữ liệu kiểm thử, kết quả thực nghiệm và nhận xét kỹ thuật của dự án.
 > **Quy tắc bảo trì:** Mọi thay đổi về source code, cấu hình (`conf/config.yaml`), bộ test, CI/Docker hoặc mỗi lần chạy lại huấn luyện (`python -m spam_detection.train`) đều **phải cập nhật lại báo cáo này** theo hướng dẫn trong [WORKLOG_TODO.md](../WORKLOG_TODO.md).
 
-- **Cập nhật lần cuối:** 2026-12-19 (13:55 GMT+7)
-- **Nhánh / Commit đối chiếu:** `feat/cuong-env` (`5d3aa8c` + tự động xuất Learning Curve, đánh giá dataset & đặc tả Pipeline MLOps đầu-cuối, chưa commit) — `origin/main` đang ở `d2facb1`
+- **Cập nhật lần cuối:** 2026-12-19 (15:20 GMT+7)
+- **Nhánh / Commit đối chiếu:** `feat/cuong-env` (`f9ee04b` + nâng cấp 3 lớp `ham/spam/smishing`, đa nguồn UCI + Mendeley `Dataset_10191.csv` + `data/incoming/`, tiền xử lý 2 tầng `preprocess.py`, chia 3 tập `train/val/test` 70/15/15, `POST /reload`, 50/50 pytest, chưa commit) — `origin/main` đang ở `d2facb1`
 - **Repository:** https://github.com/KLCuong863/SMS-Spam-Detection
 
 ---
@@ -110,7 +110,7 @@ flowchart LR
 | **Xử lý dữ liệu & ML** | `numpy`, `pandas`, `scipy`, `scikit-learn`, `joblib` | `1.26.4`, `2.2.3`, `1.14.1`, `1.5.2`, `1.4.2` | Đọc dữ liệu, chia stratified, vector hóa TF-IDF, huấn luyện & đánh giá, lưu/nạp artifact |
 | **Quản lý cấu hình** | `hydra-core`, `omegaconf` | `1.3.2`, `2.3.0` | Tách toàn bộ siêu tham số ra `conf/config.yaml`, hỗ trợ override từ CLI và lưu log config từng lần chạy trong `outputs/` |
 | **Phục vụ & Giám sát** | `fastapi`, `pydantic`, `uvicorn`, `prometheus-client` | `0.115.6`, `2.10.4`, `0.32.1`, `0.21.1` | REST API chuẩn OpenAPI (`/docs`), validation 422, lifespan nạp model 1 lần, xuất `/metrics` Prometheus + Grafana |
-| **Kiểm thử & Chất lượng code** | `pytest`, `httpx`, `ruff`, `pre-commit` | `8.3.4`, `0.28.1`, `0.8.4`, `4.0.1` | 41 unit & API test, lint/format chuẩn PEP8 (line-length 100), 6 hook tự động trước commit |
+| **Kiểm thử & Chất lượng code** | `pytest`, `httpx`, `ruff`, `pre-commit` | `8.3.4`, `0.28.1`, `0.8.4`, `4.0.1` | 50 unit, preprocess & API test, lint/format chuẩn PEP8 (line-length 100), 6 hook tự động trước commit |
 | **Đóng gói, Pipeline & CI/CD** | Docker (`python:3.11-slim`), Docker Compose, `dvc.yaml`, GitHub Actions | Docker 28.3.0, Prometheus v2.55.1, Grafana 11.3.0 | Tận dụng layer cache, `docker-compose.yml` (API+Prometheus+Grafana), `dvc.yaml` 2 stage, CI 2 job (`test` + Job Summary → `docker`) |
 | **Theo dõi thực nghiệm** | File JSON/CSV/MD + Weights & Biases (tùy chọn) | `wandb==0.19.1` (optional) | Mặc định log ra `reports/`; nếu bật `wandb.enabled=true` mà thiếu key/gói thì cảnh báo và tiếp tục an toàn |
 
@@ -170,7 +170,29 @@ flowchart LR
 
 ## 7. Kết Quả Đạt Được
 
-### 7.1 So sánh mô hình trên tập test chuẩn (1.115 mẫu, seed = 42, threshold = 0.5)
+### 7.0 Nâng cấp v0.2.0 — Phân loại 3 lớp (`ham / spam / smishing`), Đa nguồn & Chia 3 tập `train / val / test`
+*(Nguồn xác thực: `reports/cleaning_report.json`, `reports/metrics.json`, `reports/evaluation_report.md`, chạy lúc `2026-12-19T08:16:28+00:00`, `seed = 42`)*
+
+- **Tự động nạp & Làm sạch đa nguồn (`data.py` → `preprocess.py`, SHA-256 `097f0b3bf817088f...`):**
+  - Tổng đầu vào thô: **15.765 dòng** (UCI `SMSSpamCollection` 5.574 dòng + Mendeley `Dataset_10191.csv` 10.191 dòng có xác thực SHA-256 + tự động quét `data/incoming/*.{csv,tsv,jsonl}`).
+  - Làm sạch & khử trùng lặp: loại **6.438 dòng trùng nguyên văn**, tinh chỉnh **196 dòng `uci:spam → mendeley:smishing`**, loại **232 dòng xung đột nhãn mơ hồ** → còn **9.095 tin duy nhất (0% overlap giữa train/val/test)**: `4.888 ham` (53,74%), `1.876 spam` (20,63%), `2.331 smishing` (25,63%).
+  - Chia 3 tập stratified **70/15/15**: **Train 6.366** (`3.421 / 1.313 / 1.632`), **Val 1.364** (`733 / 282 / 349` — dùng chọn ngưỡng độc lập), **Test 1.365** (`734 / 281 / 350` — giữ kín hoàn toàn).
+- **Tiền xử lý 2 tầng:** Tầng 1 làm sạch & khử trùng offline (`preprocess.py`); Tầng 2 nhúng `TextPreprocessor` (`__URL__`, `__EMAIL__`, `__PHONE__`, `__MONEY__`, `__NUM__`, `__PLACEHOLDER__`, HTML unescape, Unicode NFKC) trực tiếp trong `sklearn.Pipeline` (triệt tiêu *training–serving skew*).
+
+| Mô hình (3 lớp — Test 1.365 mẫu) | **Macro-F1** | Weighted-F1 | Ham Specificity | Spam F1 | Smishing F1 | ROC-AUC (OvR) | PR-AUC (Macro) | Log Loss | Accuracy |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Prep + TF-IDF + Logistic Regression** (`class_weight=balanced`) | **0.9647** | **0.9743** | **0.9959** | **0.9397** | **0.9598** | **0.9939** | **0.9846** | **0.0975** | **0.9744** |
+| Prep + TF-IDF + Multinomial NB (`alpha=0.1`) | 0.9511 | 0.9648 | 0.9946 | 0.9181 | 0.9413 | 0.9896 | 0.9763 | 0.1580 | 0.9648 |
+
+- **Chi tiết từng lớp & Ma trận nhầm lẫn 3×3 (`logreg` trên Test 1.365 mẫu, ngưỡng chọn trên `val` = `0.60`):**
+  - `ham`: Precision `0.9932`, Recall `0.9959`, F1 **`0.9946`** (`731` đúng, chỉ `2` sang spam, `1` sang smishing).
+  - `spam`: Precision `0.9364`, Recall `0.9431`, F1 **`0.9397`** (`265` đúng, `5` sót sang ham, `11` sang smishing).
+  - `smishing`: Precision `0.9653`, Recall `0.9543`, F1 **`0.9598`** (`334` đúng, **`0` sót sang ham**, `16` sang spam).
+- **Validation Threshold Sweep (`logreg` trên `val` 1.364 mẫu):** `0.30 → Macro-F1 0.9455 (Ham FP=12)`, `0.40 → 0.9469 (FP=9)`, `0.50 → 0.9476 (FP=8)`, **`0.60 → 0.9504 (Ham Spec 0.9959, FP=3, tự động chọn)`**.
+- **Learning Curve 3 lớp (`logreg`):** `25% (1.591) → Macro-F1 0.9322`, `50% (3.183) → 0.9456`, `75% (4.774) → 0.9524`, `100% (6.366) → 0.9647` (`PR-AUC 0.9846`).
+- **Kiểm chứng v0.2.0:** `ruff check .` & `ruff format --check .` PASS; `pre-commit run --all-files` 6/6 PASS; `docker compose config -q` PASS; **`pytest -v` 50 passed (2,35s)** (gồm `test_preprocess.py`, `POST /reload`, Promotion Gate `macro_f1` + sàn `min_ham_specificity`).
+
+### 7.1 So sánh mô hình phiên bản 2 lớp trước đó (UCI 1.115 mẫu, seed = 42, threshold = 0.5 — tham chiếu lịch sử)
 *(Nguồn xác thực: `reports/metrics.json` và `reports/evaluation_report.md`, chạy lúc `2026-12-18T04:34:08+00:00` sau bản hoàn thiện Mức 1)*
 
 | Mô hình | Precision (spam) | Recall (spam) | **F1 (spam)** | Specificity (ham) | ROC-AUC | **PR-AUC** | Log Loss | Accuracy (tham khảo) |
@@ -258,3 +280,4 @@ flowchart LR
 | 2026-12-18 (12:00) | `feat/cuong-env` (`5d3aa8c`) | Hoàn thiện & đẩy lên `origin/feat/cuong-env` toàn bộ Mức 2 (Model Registry + Promotion Gate, Prometheus `/metrics` + `/model` + `/drift`, `monitoring/` + `docker-compose.yml`, KS/Chi-square Drift Detection ẩn danh, `threshold_sweep`, `dvc.yaml`); cập nhật sơ đồ Level 2, `README.md`, `presentation_script.md` và xác nhận 40/40 pytest + Docker live smoke test. |
 | 2026-12-19 (13:14) | `feat/cuong-env` (uncommitted) | Tích hợp `compute_learning_curve` vào `evaluate.py` + `train.py` (tự động xuất bảng Learning Curve 25%/50%/75%/100% vào `reports/evaluation_report.md` & `metrics.json`), bổ sung đánh giá chất lượng dataset (403 duplicates, 22,15% spam overlap, độ phân tách đặc trưng), thêm `reports/test_plan.md` và xác nhận 41/41 pytest + 6/6 pre-commit pass. |
 | 2026-12-19 (13:55) | `feat/cuong-env` (uncommitted) | Tái cấu trúc trọng tâm theo **Pipeline MLOps đầu-cuối (6 giai đoạn)**: bổ sung bảng đặc tả Stage Contract, 3 tuyến Pipeline cốt lõi, đồng bộ lại số liệu 41 tests và cập nhật đồng thời bản thảo cuối kỳ `reports/draft_v2/final_report.md` kèm hình vòng đời pipeline `09_mlops_pipeline_lifecycle.png`. |
+| 2026-12-19 (15:20) | `feat/cuong-env` (uncommitted) | **Nâng cấp v0.2.0 (3 lớp `ham/spam/smishing`):** tích hợp đa nguồn tự động UCI + Mendeley `Dataset_10191.csv` (xác thực SHA-256) + `data/incoming/`, xây dựng `preprocess.py` 2 tầng (`clean_dataset` + `TextPreprocessor` trong `sklearn.Pipeline`), chia 3 tập `train/val/test` 70/15/15 (chọn ngưỡng trên `val` = `0.60`), nâng Promotion Gate (`macro_f1` + sàn `min_ham_specificity`), thêm `POST /reload`, cập nhật `dvc.yaml` 3 stage & `ci.yaml`; đạt **`Macro-F1 = 0.9647`**, **`Ham Specificity = 0.9959`**, **`Log Loss = 0.0975`**, **50/50 pytest PASS**. |

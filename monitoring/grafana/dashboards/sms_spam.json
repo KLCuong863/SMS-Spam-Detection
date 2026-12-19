@@ -56,12 +56,12 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Spam Ratio",
+      "title": "Threat Ratio (Spam + Smishing)",
       "gridPos": { "x": 16, "y": 8, "w": 8, "h": 5 },
       "targets": [
         {
-          "expr": "sum(sms_predictions_total{label=\"spam\"}) / clamp_min(sum(sms_predictions_total), 1)",
-          "legendFormat": "Spam share"
+          "expr": "sum(sms_predictions_total{label=~\"spam|smishing\"}) / clamp_min(sum(sms_predictions_total), 1)",
+          "legendFormat": "Threat share"
         }
       ]
     }

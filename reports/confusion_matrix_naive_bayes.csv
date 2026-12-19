@@ -1,3 +1,4 @@
-,pred_ham,pred_spam
-true_ham,963,3
-true_spam,16,133
+,pred_ham,pred_spam,pred_smishing
+true_ham,730,2,2
+true_spam,5,258,18
+true_smishing,0,21,329

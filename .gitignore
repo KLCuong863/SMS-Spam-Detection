@@ -14,9 +14,12 @@ dist/
 .env.*
 !.env.example
 
-# Data (do not commit raw data)
+# Data (do not commit raw or processed data)
 data/*
 !data/.gitkeep
+!data/incoming/
+data/incoming/*
+!data/incoming/.gitkeep
 
 # Model artifacts
 models/*
