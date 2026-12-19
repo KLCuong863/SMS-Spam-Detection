@@ -1,6 +1,6 @@
 # Chuyên đề 1: Dữ liệu Đa nguồn, Data Card & Tiền xử lý 2 tầng
 
-> Tài liệu mô tả chi tiết tầng dữ liệu của hệ thống `SMS-Spam-Detection v0.2.0`: nguồn dữ liệu, kiểm toán chất lượng, cơ chế tự động nạp dữ liệu mới, kiến trúc tiền xử lý 2 tầng (`src/spam_detection/data.py`, `src/spam_detection/preprocess.py`), chiến lược chia 3 tập và quản lý rủi ro dữ liệu. Mọi số liệu được đối chiếu trực tiếp từ `reports/cleaning_report.json`.
+> Tài liệu mô tả chi tiết tầng dữ liệu của hệ thống `SMS-Spam-Detection`: nguồn dữ liệu, kiểm toán chất lượng, cơ chế tự động nạp dữ liệu mới, kiến trúc tiền xử lý 2 tầng (`src/spam_detection/data.py`, `src/spam_detection/preprocess.py`), chiến lược chia 3 tập và quản lý rủi ro dữ liệu. Mọi số liệu được đối chiếu trực tiếp từ `reports/cleaning_report.json`.
 
 ---
 
@@ -88,7 +88,7 @@ Thực thi bởi `split_train_val_test(cleaned_df, val_size=0.15, test_size=0.15
 
 ## 5. Data Card Chuẩn & Quản lý Rủi ro Dữ liệu
 
-| Hạng mục Data Card | Nội dung xác thực (`v0.2.0`) |
+| Hạng mục Data Card | Nội dung xác thực |
 |---|---|
 | **Nguồn & Giấy phép** | UCI SMS Spam Collection (học thuật công khai) + Mendeley `vmg875v4xs/1` (**CC BY 4.0**) |
 | **Ngôn ngữ & Phạm vi** | Tiếng Anh (UK/US/Singapore/Ấn Độ); hỗ trợ mở rộng thêm nguồn mới qua `data/incoming/` |
