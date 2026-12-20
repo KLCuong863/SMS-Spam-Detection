@@ -1,92 +1,93 @@
-# SMS Spam Detection – MLOps (IT5414)
+# SMS Spam & Smishing Detection — MLOps Pipeline
 
-
-Repository: https://github.com/KLCuong863/SMS-Spam-Detection
-
-Dự án nhóm môn **MLOps (IT5414)**: xây dựng pipeline end-to-end để huấn luyện, kiểm thử, đóng gói và phục vụ mô hình phát hiện tin nhắn SMS spam.
-
-## Thông tin nhóm
-
-| Họ tên    | MSSV   | Vai trò                          |
-|-----------|--------|----------------------------------|
-| Khổng Lê Cường | 20260095E | Thiết lập repository & môi trường (conda, `requirements.txt`, pre-commit, ruff), tổng hợp README |
-| Ngô Việt Bắc | 20260102E | Dữ liệu & huấn luyện: `data.py`, `model.py`, `train.py`, `evaluate.py`, cấu hình Hydra |
-| Nguyễn Thế Anh | 20260266E | Serving: FastAPI (`api.py`), Dockerfile, kiểm thử container |
-| Hà Ngọc Huy | 20260084E | Kiểm thử & CI: `tests/`, GitHub Actions (`ci.yaml`) |
+> Dự án môn **IT5414 – Vận hành hệ thống học máy** · Repository: [KLCuong863/SMS-Spam-Detection](https://github.com/KLCuong863/SMS-Spam-Detection)
+> Phân loại tự động tin nhắn SMS tiếng Anh thành **3 lớp** (`ham` / `spam` / `smishing`), được xây dựng và vận hành như một hệ thống học máy hoàn chỉnh chạy thuần CPU: dữ liệu đa nguồn → tiền xử lý 2 tầng → huấn luyện & chọn ngưỡng → Promotion Gate → triển khai API nạp nóng → giám sát & phát hiện drift ẩn danh.
 
 ---
 
-## A. Mục tiêu tổng thể
+## 1. Mục tiêu tổng thể
 
-Dự án xây dựng một **pipeline MLOps tự động** để huấn luyện, kiểm thử, đóng gói và phục vụ (serving) mô hình phân loại tin nhắn SMS.
+Tin nhắn rác (`spam`) và tin nhắn lừa đảo giả mạo (`smishing`) gây thiệt hại lớn cho người dùng di động, trong khi việc chặn nhầm tin nhắn hợp lệ (`ham` như mã OTP hay thông báo ngân hàng) làm gián đoạn trải nghiệm nghiêm trọng. Nếu hệ thống phân loại tự động vừa phân tách chính xác `ham` / `spam` / `smishing`, vừa giữ tỷ lệ bảo vệ tin thật cao (`Ham Specificity >= 99%`) và vận hành ổn định khi phân phối tin nhắn thay đổi theo thời gian, đội ngũ kỹ thuật có thể kiểm soát rủi ro bền vững.
 
-- **Đầu vào:** nội dung một tin nhắn SMS (hoặc danh sách tin nhắn ở chế độ batch).
-- **Đầu ra:** nhãn 3 lớp `ham` (bình thường), `spam` (quảng cáo/rác) hoặc `smishing` (lừa đảo SMS), kèm phân bố xác suất `probabilities`, độ tin cậy `confidence`, xác suất đe dọa `threat_probability = P(spam) + P(smishing)` và độ trễ suy luận (`latency_ms`).
+Dự án xây dựng một **hệ thống phát hiện SMS Spam & Smishing 3 lớp** (nhãn `ham`, `spam`, `smishing`), với trọng tâm là **vận hành vòng đời mô hình lặp lại được và kiểm chứng được trên CPU** thay vì chỉ tối ưu điểm số cục bộ.
 
-Mọi bước từ tải dữ liệu, chia train/test, huấn luyện, đánh giá đến build Docker image đều được cấu hình hóa và chạy lại được bằng một lệnh, đồng thời được kiểm tra tự động trên CI mỗi lần push/pull request. Nhóm **ưu tiên quy trình tái lập (reproducibility)** – cố định seed, pin version thư viện, tách config khỏi code – hơn là chạy đua độ chính xác. Mô hình cuối cùng được phục vụ qua REST API (`POST /predict`, `POST /predict/batch`) đóng gói trong Docker để có thể triển khai nhất quán trên mọi môi trường.
+Dự án được coi là thành công khi đạt được:
 
-## B. Framework và cách tích hợp
+- **Tái lập (reproducible):** toàn bộ quá trình tải dữ liệu đa nguồn (kiểm tra SHA-256), làm sạch, chia 3 tập `train/val/test`, huấn luyện và đánh giá được tái tạo trên bất kỳ máy nào bằng vài lệnh (`data` → `preprocess` → `train` hoặc `dvc repro`) với kết quả nhất quán.
+- **Tự động hóa:** mọi thay đổi đi qua Pull Request; `pre-commit` kiểm tra cục bộ và GitHub Actions CI tự chạy lint, `50` bài kiểm thử `pytest`, huấn luyện, in bảng kết quả lên Job Summary, build Docker image từ đúng artifact đã train và smoke test `7` endpoint API.
+- **Triển khai:** mô hình được phục vụ qua REST API (FastAPI) hỗ trợ Online (`/predict`), Batch (`/predict/batch`) và nạp nóng không cần khởi động lại container (`POST /reload`), đóng gói Docker và khởi chạy trọn bộ bằng `docker compose` trên máy local.
+- **Giám sát:** hệ thống ghi log hoàn toàn ẩn danh (**0% nội dung SMS gốc**), phát hiện được data drift (`KS 2 mẫu` trên 5 đặc trưng số) và label shift 3 lớp (`Chi-square`), đồng thời xuất system/model metrics lên dashboard Grafana qua Prometheus.
+- **Cập nhật khép kín có cổng kiểm soát:** khi thả dữ liệu mới vào `data/incoming/`, pipeline tự nạp, khử trùng, huấn luyện lại và đưa qua **Promotion Gate đa tiêu chí** (`macro_f1 >= prod` **và** `ham_specificity >= 0.95`) trước khi ghi nguyên tử (`os.replace`) lên production và gọi `POST /reload`.
 
-| Framework | Vai trò cụ thể trong dự án |
-|-----------|----------------------------|
-| **scikit-learn** | Xây dựng `Pipeline(TfidfVectorizer → LogisticRegression / MultinomialNB)` trong `model.py`; chia dữ liệu stratified (`train_test_split`) trong `data.py`; tính precision/recall/F1/confusion matrix trong `evaluate.py`. Pipeline đảm bảo TF-IDF chỉ được `fit` trên tập train. |
-| **Hydra + OmegaConf** | `train.py` dùng `@hydra.main` đọc `conf/config.yaml`. Toàn bộ siêu tham số (seed, test_size, max_features, ngram_range, C, alpha, threshold) nằm trong config và có thể override từ CLI, ví dụ `python -m spam_detection.train models.logreg.C=1.0`. Mỗi lần chạy, Hydra lưu config đã dùng vào `outputs/<ngày>/<giờ>/.hydra/`. |
-| **joblib** | Lưu artifact `{pipeline, model_name, threshold}` vào `models/model.joblib`, được API và Docker image nạp lại. |
-| **FastAPI + uvicorn + Pydantic + Prometheus** | `api.py` nạp model qua `lifespan` và cung cấp `GET /health`, `GET /model`, `GET /metrics` (Prometheus), `GET /drift`, `POST /predict`, `POST /predict/batch`. Ghi log chỉ metadata số ẩn danh (không lưu nội dung SMS) để giám sát drift. |
-| **Model Registry & Promotion Gate** | `registry.py` + `promote.py` lưu `models/registry/production.json` bằng ghi nguyên tử (`os.replace`) và `history.jsonl`. Chỉ promote bản mới lên `models/model.joblib` nếu `f1_spam` tốt hơn bản hiện tại tối thiểu `min_delta` (chặn hồi quy chất lượng). |
-| **Drift Detection (`scipy`)** | `drift.py` chạy kiểm định KS 2 mẫu (`ks_2samp`) trên 5 đặc trưng ẩn danh (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) và Chi-square (`chisquare`) phát hiện trôi phân phối nhãn so với tập train. |
-| **pytest (+ httpx/TestClient)** | `tests/` gồm 40 test bao phủ dữ liệu, mô hình, quét ngưỡng, lịch sử CSV, registry/promotion gate, drift detection và toàn bộ endpoint API. |
-| **ruff + pre-commit** | ruff lint + format code (cấu hình trong `pyproject.toml`); pre-commit chạy ruff và các hook cơ bản (trailing-whitespace, end-of-file-fixer, check-yaml) trước mỗi commit. |
-| **Docker + Docker Compose + Grafana** | `Dockerfile` (`python:3.11-slim`, giữ cache pip) và `docker-compose.yml` khởi chạy trọn bộ `api` (`:8000`) + `prometheus` (`:9090`) + `grafana` (`:3000`, dashboard cấu hình sẵn). |
-| **DVC (`dvc.yaml`, tùy chọn)** | Khai báo 2 stage `download → train` gắn `deps`, `params` từ `conf/config.yaml` và `metrics` để tái lập pipeline bằng `dvc repro`. |
-| **GitHub Actions** | `.github/workflows/ci.yaml` gồm 2 job: `test` (`ruff`, `pytest`, kiểm tra `docker compose config`, `train`, đẩy `evaluation_report.md` lên Job Summary, upload artifact `reports` & `model`) → `docker` (tải `model`, build & smoke test `/health`, `/model`, `/metrics`, `/drift`, `/predict`, `/predict/batch`). |
-| **conda** | `environment.yaml` tạo môi trường Python 3.11; dependency được pin version trong `requirements.txt`. |
-| **Weights & Biases (tùy chọn)** | Nếu đặt `wandb.enabled=true`, có `WANDB_API_KEY` (xem `.env.example`) và đã `pip install wandb`, metrics được log lên W&B. Mặc định luôn ghi ra `reports/` (`metrics.json`, `metrics_history.csv`, `confusion_matrix_*.csv`, `evaluation_report.md`). |
+---
 
-```mermaid
-flowchart LR
-    A[("UCI zip<br/>5,574 SMS")] --> B["data.py<br/>download · split 80/20"]
-    C["conf/config.yaml<br/>Hydra / DVC"] --> D
-    B --> D["train.py<br/>TF-IDF + LogReg / NB"]
-    D --> P{"promote.py<br/>Tốt hơn production?"}
-    P -- "Có" --> F[("registry/production.json<br/>models/model.joblib")]
-    P -- "Không" --> K["Giữ bản cũ"]
-    F --> G["api.py (FastAPI)<br/>/predict · /batch · /metrics · /drift"]
-    G --> M["Prometheus :9090<br/>Grafana :3000"]
-    G --> DR["drift.py (KS + Chi2)<br/>logs/requests.jsonl"]
-    I["GitHub Actions CI"] -.-> |"Job 1: test -> Job 2: docker"| G
+## 2. Framework và cách tích hợp
 
-    classDef data fill:#E3F2FD,stroke:#1565C0,color:#0D47A1
-    classDef cfg fill:#FFFDE7,stroke:#F9A825,color:#5D4037
-    classDef train fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C
-    classDef serve fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20
-    classDef monitor fill:#FFF3E0,stroke:#E65100,color:#BF360C
-    class A,B data
-    class C,P cfg
-    class D,F,K train
-    class G serve
-    class M,DR,I monitor
-```
+**Framework bên thứ ba chính: [scikit-learn](https://scikit-learn.org/).** Toàn bộ chuỗi tiền xử lý văn bản, trích xuất đặc trưng và mô hình phân loại 3 lớp được tích hợp thống nhất trong hệ sinh thái `scikit-learn`. Cách tích hợp vào dự án:
 
-## C. Dữ liệu & Tiền xử lý 2 tầng
+1. **Một pipeline duy nhất cho train và serve:** bộ chuẩn hóa thực thể tùy biến `TextPreprocessor` (`__URL__`, `__EMAIL__`, `__PHONE__`, `__MONEY__`, `__NUM__`, `__PLACEHOLDER__`), `TfidfVectorizer` và bộ phân loại (`LogisticRegression` / `MultinomialNB`) được đóng gói chung trong một `sklearn.Pipeline` và lưu ra `models/model.joblib` (`461,4 KB`). FastAPI nhận chuỗi SMS thô và chạy đúng pipeline đó, triệt tiêu hoàn toàn lệch tiền xử lý (*training–serving skew*).
+2. **Cấu hình tập trung bằng Hydra:** nguồn dữ liệu, cờ tiền xử lý, siêu tham số TF-IDF/mô hình, danh sách ngưỡng quét, điều kiện Promotion Gate và tham số Drift đều nằm trong [conf/config.yaml](conf/config.yaml), không hard-code trong mã nguồn. Đổi mô hình hoặc siêu tham số chỉ cần ghi đè qua CLI (vd. `python -m spam_detection.train models.logreg.C=1.0`).
+3. **Theo dõi thí nghiệm & Model Registry nguyên tử:** mỗi lần chạy tự động lưu snapshot Hydra (`outputs/`), `reports/metrics.json`, `reports/metrics_history.csv`, `reports/confusion_matrix_*.csv`, tự sinh [reports/evaluation_report.md](reports/evaluation_report.md) và hỗ trợ log tùy chọn lên Weights & Biases (`wandb`). Quản trị phiên bản dùng file-based Registry nguyên tử (`tempfile` + `os.replace`) lưu `models/registry/production.json`, lịch sử dòng dõi `history.jsonl`, bằng chứng kiểm duyệt `reports/promotions/<run_id>.json` và hỗ trợ rollback qua CLI.
+4. **Phục vụ nhẹ & Hot-Reload trên CPU:** FastAPI nạp artifact `461,4 KB` đúng một lần qua `lifespan` (fail-fast nếu thiếu file), phục vụ Online p50 `3,56 ms` (~242 tin/s) và Batch 50 p50 `16,58 ms` (~2.655 tin/s), đồng thời hỗ trợ `POST /reload` để cập nhật mô hình mới ngay lập tức mà không cần khởi động lại container.
+5. **Tự động nạp dữ liệu mới & tái huấn luyện có cổng bảo vệ:** thư mục `data/incoming/` tự động quét mọi file `.csv` / `.tsv` / `.jsonl` mới thả vào; khi chạy lại huấn luyện, hệ thống tự tính lại SHA-256 fingerprint, làm sạch, chọn ngưỡng độc lập trên tập `val` và chỉ cập nhật production khi vượt qua Promotion Gate đa tiêu chí.
 
-- **Đa nguồn tự động (`data.py`):**
-  1. [UCI SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) (`SMSSpamCollection`, 5.574 dòng: `ham`/`spam`).
-  2. [Mendeley Balanced Spam & Smishing Dataset](https://data.mendeley.com/datasets/vmg875v4xs/1) (`Dataset_10191.csv`, 10.191 dòng: `ham`/`spam`/`smishing`, xác thực toàn vẹn SHA-256).
-  3. **Auto-ingest `data/incoming/*.{csv,tsv,jsonl}`:** chỉ cần thả thêm file dữ liệu mới vào `data/incoming/` và chạy lại `python -m spam_detection.train`, pipeline tự động nạp, làm sạch, tính lại SHA-256 fingerprint và đưa qua Promotion Gate.
-- **Tiền xử lý 2 tầng (`preprocess.py`):**
-  - **Tầng 1 (Offline):** giải mã HTML entities (`&lt;#&gt;`, `&amp;`), chuẩn hóa Unicode NFKC, khử **6.438 dòng trùng nguyên văn**, tinh chỉnh **196 dòng `uci:spam → smishing`**, loại **232 dòng xung đột mơ hồ** → thu về **9.095 tin duy nhất (0% overlap giữa các tập)**: `4.888 ham` (53,7%), `1.876 spam` (20,6%), `2.331 smishing` (25,6%), xuất `reports/cleaning_report.json`.
-  - **Tầng 2 (Online trong `sklearn.Pipeline`):** `TextPreprocessor` chuẩn hóa `__URL__`, `__EMAIL__`, `__PHONE__`, `__MONEY__`, `__NUM__`, `__PLACEHOLDER__` ngay trước `TfidfVectorizer` — đồng bộ 100% giữa huấn luyện và FastAPI serving.
-- **Chia 3 tập Stratified 70/15/15 (`seed = 42`):** **Train 6.366** / **Val 1.364** (chọn ngưỡng độc lập) / **Test 1.365** (giữ kín hoàn toàn).
+**Các công cụ MLOps sử dụng trong dự án:**
 
-## D. Các mô hình & Kết quả thực tế (3 lớp — Test 1.365 mẫu, seed 42)
+| Khía cạnh | Công cụ |
+|---|---|
+| Quản lý môi trường & dependency | `conda` (`environment.yaml`, Python 3.11), `venv` + `requirements.txt` (pinned), `pyproject.toml` (`src`-layout) |
+| Chất lượng mã | `ruff` (lint + format), `pre-commit` (6 hooks tự động) |
+| Phiên bản dữ liệu & pipeline | `dvc.yaml` (3 stage `download → preprocess → train`), xác thực SHA-256 (`data_manifest`) |
+| Cấu hình | Hydra (`hydra-core`), OmegaConf |
+| Theo dõi thí nghiệm & Registry | File-based Atomic Registry (`registry.py`, `promote.py`), `metrics_history.csv`, W&B (tùy chọn) |
+| Kiểm thử | `pytest` (`50` tests trong 7 file, `48` fast offline tests), `httpx` / FastAPI `TestClient`, độ phủ mã `78,1%` |
+| CI/CD | GitHub Actions 2 Job (`test` + Job Summary → `docker` 7 API smoke test) |
+| Đóng gói & phục vụ | Docker (`python:3.11-slim`), `docker compose`, FastAPI, Pydantic v2, `uvicorn` |
+| Giám sát & phát hiện drift | `scipy.stats` (`ks_2samp` + `chisquare` 3 lớp trên log ẩn danh), `prometheus-client`, Prometheus, Grafana |
+| Báo cáo & tài liệu | [final_reports/](final_reports/) (báo cáo cuối kỳ + 4 chuyên đề + 9 hình), [reports/](reports/), [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+---
+
+## 3. Dữ liệu
+
+Pipeline tự động tải, kiểm tra toàn vẹn bằng **SHA-256** và hợp nhất **3 nguồn dữ liệu** cấu hình trong [conf/config.yaml](conf/config.yaml):
+
+1. **[UCI SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection)** (`data/raw/SMSSpamCollection`): `5.574` tin nhắn SMS (`4.827 ham`, `747 spam`), tải tự động từ UCI Archive `.zip`.
+2. **[Mendeley Balanced Spam & Smishing Dataset](https://data.mendeley.com/datasets/vmg875v4xs/1)** (`data/raw/Dataset_10191.csv`, DOI `10.17632/vmg875v4xs.1`, CC BY 4.0): `10.191` tin nhắn cân bằng 3 lớp (`3.397 ham`, `3.397 spam`, `3.397 smishing`), xác thực SHA-256 `68f464b4276d...98c33d08e`.
+3. **Auto-Ingest Drop-in (`data/incoming/*.{csv,tsv,jsonl}`):** tự động quét mọi file dữ liệu mới được thả vào thư mục `data/incoming/` (chỉ cần 2 cột `label`, `text`) mà không cần sửa mã nguồn.
+
+**Xử lý trùng lặp, xung đột nhãn & chống rò rỉ dữ liệu (`src/spam_detection/preprocess.py`):**
+
+- **Tầng 1 (Offline, chạy trước khi chia tập, xuất [reports/cleaning_report.json](reports/cleaning_report.json)):** giải mã HTML entities (`&lt;#&gt;`, `&amp;`), chuẩn hóa Unicode `NFKC`, loại dòng rỗng/ngắn (`< 2` ký tự) và nhãn ngoài `{"ham", "spam", "smishing"}`. Khử **`6.438` dòng trùng nguyên văn**; áp dụng chiến lược `prefer_more_specific` để tinh chỉnh **`196` dòng** `uci:spam → mendeley:smishing` và loại bỏ **`232` dòng xung đột nhãn mơ hồ**.
+- **Tập sạch sau làm sạch:** **`9.095` tin nhắn duy nhất** (`4.888 ham` — `53,74%`, `1.876 spam` — `20,63%`, `2.331 smishing` — `25,63%`), **0 dòng null/rỗng**.
+- **Tầng 2 (Online, nhúng trực tiếp trong `sklearn.Pipeline`):** `TextPreprocessor` chuẩn hóa URL, Email, SĐT/đầu số (`has_phone`: `87,34%` ở `smishing` vs `0,16%` ở `ham`), tiền tệ, số và placeholder.
+
+**Chia dữ liệu 3 tập Stratified (`70 / 15 / 15`, `seed = 42`):**
+
+- *Train (`70%` — `6.366` mẫu):* `3.421 ham` / `1.313 spam` / `1.632 smishing` — huấn luyện mô hình và sinh tập tham chiếu ẩn danh `reports/reference_features.csv` (**0% raw SMS**).
+- *Validation (`15%` — `1.364` mẫu):* `733 ham` / `282 spam` / `349 smishing` — chọn ngưỡng quyết định đe dọa tối ưu độc lập (`0.60`), không chạm tập test.
+- *Test (`15%` — `1.365` mẫu):* `734 ham` / `281 spam` / `350 smishing` — giữ kín hoàn toàn cho báo cáo cuối và Promotion Gate.
+- Kiểm chứng thực tế đạt **`0 / 0 / 0` trùng lặp** giữa cả 3 cặp tập `train` / `val` / `test`. Dữ liệu thô (`data/raw/`) và dữ liệu đã xử lý (`data/processed/`) không lưu trong Git mà được tái tạo tự động bằng `python -m spam_detection.data` và `python -m spam_detection.preprocess`.
+
+---
+
+## 4. Mô hình
+
+| Vai trò | Mô hình | Ghi chú |
+|---|---|---|
+| **Champion (mô hình chính)** | `TextPreprocessor` + TF-IDF + Logistic Regression | `max_features=8000`, `ngram_range=[1,2]`, `sublinear_tf=True`, `C=10.0`, `class_weight="balanced"` |
+| **Đối chứng (Baseline)** | `TextPreprocessor` + TF-IDF + Multinomial Naive Bayes | Dùng chung pipeline tiền xử lý và TF-IDF (`alpha=0.1`) |
+
+Quy tắc ra quyết định 3 lớp áp dụng ngưỡng trên xác suất đe dọa `P(threat) = P(spam) + P(smishing)`: nếu `P(threat) >= threshold` thì gán nhãn đe dọa có xác suất cao hơn (`smishing` vs `spam`), ngược lại gán `ham`. Ngưỡng được `select_best_threshold()` tự động chọn trên tập `val` với ràng buộc `min_ham_specificity >= 0.98` → **`0.60`**.
+
+**Kết quả đánh giá trên tập Test kín (`1.365` mẫu, `seed = 42`, ngưỡng `val = 0.60`):**
 
 | Mô hình | **Macro-F1** | Weighted-F1 | Ham Specificity | Spam F1 | Smishing F1 | ROC-AUC (OvR) | PR-AUC (Macro) | Log Loss | Accuracy |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Prep + TF-IDF + Logistic Regression** (`C=10.0, balanced`) | **0.9647** | **0.9743** | **0.9959** | **0.9397** | **0.9598** | **0.9939** | **0.9846** | **0.0975** | **0.9744** |
-| Prep + TF-IDF + Multinomial NB (`alpha=0.1`) | 0.9511 | 0.9648 | 0.9946 | 0.9181 | 0.9413 | 0.9896 | 0.9763 | 0.1580 | 0.9648 |
+| **Prep + TF-IDF + Logistic Regression** | **0.9647** | **0.9743** | **0.9959** | **0.9397** | **0.9598** | **0.9939** | **0.9846** | **0.0975** | **0.9744** |
+| Prep + TF-IDF + Multinomial NB | 0.9511 | 0.9648 | 0.9946 | 0.9181 | 0.9413 | 0.9896 | 0.9763 | 0.1580 | 0.9648 |
 
-Ma trận nhầm lẫn 3×3 của `logreg` trên tập test (ngưỡng đe dọa chọn tự động trên `val` = `0.60`, chi tiết xem [reports/evaluation_report.md](reports/evaluation_report.md) và [reports/project_report.md](reports/project_report.md)):
+Ma trận nhầm lẫn 3×3 của `logreg` trên tập Test (`0/350` tin lừa đảo `smishing` bị lọt sang `ham`; chỉ `3/734` tin `ham` bị chặn nhầm — chi tiết xem [reports/evaluation_report.md](reports/evaluation_report.md)):
 
 | True \ Pred | `ham` | `spam` | `smishing` |
 |---|---:|---:|---:|
@@ -94,179 +95,151 @@ Ma trận nhầm lẫn 3×3 của `logreg` trên tập test (ngưỡng đe dọa
 | **`spam`** | 5 | **265** | 11 |
 | **`smishing`** | **0** | 16 | **334** |
 
+**Chỉ số đánh giá:**
+
+- *Mô hình:* `Macro-F1`, `Weighted-F1`, `Ham Specificity`, `Spam F1`, `Smishing F1`, `ROC-AUC (OvR)`, `PR-AUC (Macro)`, `Log Loss` và Đường cong học (*Learning Curve* ở 25% / 50% / 75% / 100% tập train: `0.9322 → 0.9456 → 0.9524 → 0.9647`).
+- *Vận hành:* kích thước artifact `models/model.joblib` = **`461,4 KB`**; độ trễ Online p50 **`3,56 ms`** / p95 **`6,68 ms`** (~242 tin/s); Batch 50 p50 **`16,58 ms`** (~2.655 tin/s, ~11×).
+
 ---
 
-## Hướng dẫn chạy
+## 5. Môi trường làm việc
 
-Mọi lệnh chạy từ thư mục gốc của repo.
+Toàn bộ hệ thống chạy cục bộ thuần CPU bằng Python / Docker Desktop và `docker compose`, không yêu cầu GPU và không phụ thuộc cloud.
 
-### 1. Tạo môi trường
+- **Phát triển:** Python `3.11` (`environment.yaml`, `Dockerfile`, CI) / `.venv` với `requirements.txt` đã pin phiên bản; `pre-commit` chạy 6 hook (`ruff`, `ruff-format`, `check-yaml`, `check-added-large-files`, `trailing-whitespace`, `end-of-file-fixer`) trước mỗi commit; `pytest` chạy cục bộ và trên GitHub Actions.
+- **CI/CD (GitHub Actions):** workflow [ci.yaml](.github/workflows/ci.yaml) (`permissions: contents: read`) chạy tự động khi `push` hoặc mở Pull Request vào `main` với 2 job nối tiếp:
+  1. Job `test`: kiểm tra `ruff`, tải & tiền xử lý dữ liệu, chạy `pytest -v` (`50` tests), kiểm tra `docker compose config -q`, huấn luyện 3 lớp, đẩy [reports/evaluation_report.md](reports/evaluation_report.md) lên Job Summary và upload artifacts `reports` + `model`.
+  2. Job `docker` (`needs: test`): tải lại đúng artifact `model` từ Job 1 (**không train lại**), build image `python:3.11-slim` và chạy container kiểm thử sống (**smoke test**) đủ **7 endpoint** (`/health`, `/model`, `POST /reload`, `/metrics`, `/drift`, `/predict`, `/predict/batch`).
+- **Triển khai local (`docker-compose.yml`):** khởi chạy đồng thời 3 dịch vụ tự host.
 
-**Cách 1 – conda (khuyến nghị):**
+| Service | Công nghệ | Cổng | Vai trò |
+|---|---|---:|---|
+| `api` | FastAPI + `uvicorn` (`python:3.11-slim`) | `8000` | Phục vụ 7 endpoint (Online, Batch, `POST /reload`, `/metrics`, `/drift`), mount `./models`, `./logs`, `./reports` |
+| `prometheus` | `prom/prometheus:v2.55.1` | `9090` | Scrape `http://api:8000/metrics` mỗi 15 giây theo `monitoring/prometheus.yml` |
+| `grafana` | `grafana/grafana:11.3.0` | `3000` | Tự động nạp datasource Prometheus và dashboard 5 panel `monitoring/grafana/dashboards/sms_spam.json` (`admin`/`admin`) |
+
+**Cài đặt môi trường phát triển** (chạy từ thư mục gốc của repo):
 
 ```bash
-conda env create -f environment.yaml
-conda activate sms-spam
-```
+git clone https://github.com/KLCuong863/SMS-Spam-Detection.git
+cd SMS-Spam-Detection
 
-**Cách 2 – venv + pip** (nếu không có conda):
+# Cách 1 – conda (Python 3.11)
+conda env create -f environment.yaml && conda activate sms-spam
 
-```bash
+# Cách 2 – venv + pip (nếu không cài conda)
 python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 # Windows:     .venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .
-python -c "import spam_detection"   # kiểm tra package đã cài
+pip install -r requirements.txt && pip install -e .
+
+pre-commit install                   # cài 6 git hooks cục bộ
+python -m spam_detection.data        # tải UCI + Mendeley (xác thực SHA-256) + quét data/incoming/
+python -m spam_detection.preprocess  # làm sạch 2 tầng + chia 70/15/15 -> data/processed/
+python -m spam_detection.train       # huấn luyện 3 lớp, chọn ngưỡng Val, chạy Promotion Gate
+ruff check . && ruff format --check .
+pytest -v                            # chạy trọn 50 bài kiểm thử (hoặc: pytest -v -m "not slow")
+uvicorn spam_detection.api:app --host 0.0.0.0 --port 8000   # Swagger UI tại http://localhost:8000/docs
 ```
 
-**Pre-commit hook** (chạy ruff + các hook cơ bản trước mỗi commit):
+*(Tùy chọn: copy `.env.example` sang `.env` để cấu hình `MODEL_PATH`, `REQUEST_LOG_PATH`, `DRIFT_REPORT_PATH` hoặc `WANDB_API_KEY` khi bật `wandb.enabled=true`.)*
 
-```bash
-pre-commit install
-pre-commit run --all-files
-```
-
-Quy trình nhánh, Pull Request và quy ước commit: xem [CONTRIBUTING.md](CONTRIBUTING.md).
-
-### 2. Tải dữ liệu
-
-```bash
-python -m spam_detection.data
-# Loaded 5574 rows from data/raw/SMSSpamCollection
-```
-
-### 3. Huấn luyện
-
-```bash
-python -m spam_detection.train
-# Override siêu tham số qua Hydra, ví dụ:
-python -m spam_detection.train models.logreg.C=1.0 features.max_features=3000 train.serve_model=naive_bayes
-```
-
-Đầu ra: `models/model.joblib`, `reports/metrics.json`, `reports/metrics_history.csv`, `reports/confusion_matrix_<model>.csv`, `reports/evaluation_report.md`.
-
-*(Tùy chọn: copy `.env.example` sang `.env` nếu muốn cấu hình `WANDB_API_KEY` hoặc `MODEL_PATH`.)*
-
-### 4. Lint và test
-
-```bash
-ruff check .
-ruff format --check .
-pytest -v
-```
-
-### 5. Chạy API local
-
-```bash
-uvicorn spam_detection.api:app --host 0.0.0.0 --port 8000
-```
-
-Gọi thử (Swagger UI tại http://localhost:8000/docs):
+**Gọi thử API Online, Batch & Hot-Reload:**
 
 ```bash
 curl http://localhost:8000/health
-# {"status":"ok","model_name":"logreg"}
+curl http://localhost:8000/model
 
 curl -X POST http://localhost:8000/predict \
   -H "Content-Type: application/json" \
-  -d '{"text": "WINNER!! Claim your free prize now"}'
-# {"label":"spam","spam_probability":0.9705,"model_name":"logreg","latency_ms":...}
+  -d '{"text": "URGENT! Your mobile won a 2000 pound bonus prize. Call 09066362231 NOW"}'
 
 curl -X POST http://localhost:8000/predict/batch \
   -H "Content-Type: application/json" \
   -d '{"texts": ["WINNER!! Claim your free prize now", "Are we still meeting for lunch?"]}'
-# {"predictions":[{"label":"spam","spam_probability":0.9705},{"label":"ham","spam_probability":0.0075}],"model_name":"logreg","latency_ms":...}
+
+curl -X POST http://localhost:8000/reload   # nạp nóng models/model.joblib mới không cần restart
 ```
 
-PowerShell:
-
-```powershell
-Invoke-RestMethod -Method Post -Uri http://localhost:8000/predict -ContentType 'application/json' -Body '{"text": "Are we still meeting for lunch?"}'
-```
-
-Input rỗng (`{"text": ""}`) trả về **422**.
-
-### 6. Build và chạy Docker
-
-Image copy model từ `models/`, vì vậy **phải train (bước 3) trước khi build**:
+**Chạy bằng `docker compose`** (lưu ý chạy `python -m spam_detection.train` trước để có `models/model.joblib`):
 
 ```bash
-python -m spam_detection.train
-docker build -t sms-spam-api .
-docker run --rm -p 8000:8000 sms-spam-api
+docker compose up -d --build   # API :8000, Prometheus :9090, Grafana :3000
+docker compose ps
+docker compose down
 ```
 
-Train bên trong container (không cần Python local) – ghi model ra thư mục `models/` trên máy host, sau đó build lại image:
+**Pipeline dữ liệu (`dvc.yaml`):** định nghĩa chuẩn **3 stage** phụ thuộc nhau: `download` (`data.py`) → `preprocess` (`preprocess.py`, sinh `data/processed/{train,val,test}.csv` và `reports/cleaning_report.json`) → `train` (`train.py`, sinh `models/model.joblib` và `reports/metrics.json`). Có thể chạy bằng `dvc repro` khi cài `dvc`.
+
+**Giám sát Drift 3 lớp & Rollback:** API chỉ ghi 5 đặc trưng số ẩn danh (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) và nhãn dự đoán vào `logs/requests.jsonl` (**0% raw SMS**). Lệnh `python -m spam_detection.drift` chạy kiểm định KS 2 mẫu và Chi-square 3 lớp so với `reports/reference_features.csv`, ghi `reports/drift_latest.json` (hiển thị tại `GET /drift` và gauge `sms_drift_detected`). Khi cần quay về phiên bản cũ:
 
 ```bash
-docker run --rm -v "$(pwd)/models:/app/models" -v "$(pwd)/data:/app/data" -v "$(pwd)/reports:/app/reports" sms-spam-api python -m spam_detection.train
+python -m spam_detection.drift
+curl http://localhost:8000/drift
+python -m spam_detection.promote --run-id <previous_run_id> --force
+curl -X POST http://localhost:8000/reload
 ```
 
-PowerShell (Windows): thay `$(pwd)` bằng `${PWD}`.
+**Trạng thái mã nguồn & Kiểm thử:** toàn bộ 9 module trong `src/spam_detection/` (`data`, `preprocess`, `model`, `evaluate`, `registry`, `promote`, `drift`, `train`, `api`) đã hoàn thiện và kiểm chứng qua **`50/50` tests PASSED** (`48` fast offline tests chạy trong `1,44s` bằng dữ liệu tổng hợp không cần tải tập thật), tổng độ phủ mã **`78,1%`** (`api.py` `98,4%`, `preprocess.py` `96,5%`, `evaluate.py` `95,0%`, `model.py` `92,0%`, `registry.py` `88,4%`, `drift.py` `82,8%`).
 
-### 7. Giám sát (Prometheus + Grafana), Drift Detection & DVC
-
-Khởi chạy trọn bộ **API (`:8000`) + Prometheus (`:9090`) + Grafana (`:3000`, `admin/admin`)**:
-
-```bash
-docker compose up -d --build
-```
-
-Kiểm tra các endpoint giám sát và phát hiện trôi dữ liệu (KS-test + Chi-square trên metadata ẩn danh `logs/requests.jsonl`):
-
-```bash
-curl http://localhost:8000/model       # thông tin model + registry/production.json
-curl http://localhost:8000/metrics     # chỉ số Prometheus
-python -m spam_detection.drift         # sinh reports/drift_latest.json
-curl http://localhost:8000/drift       # xem kết quả drift qua API
-```
-
-Tái lập pipeline bằng DVC (tùy chọn, cần `pip install dvc`):
-
-```bash
-dvc repro
-```
-
-> Đã kiểm chứng: Promotion Gate chặn thành công candidate kém hơn (`C=1.0, max_features=3000`, F1 = 0.9004 < 0.9437) và giữ nguyên bản production; train trong container (Python 3.11) khớp tuyệt đối các chỉ số phân loại (F1 = 0.9437, Confusion Matrix `[[965, 1], [15, 134]]`) với máy local.
+- Quy trình nhánh, Pull Request và quy ước commit: xem [CONTRIBUTING.md](CONTRIBUTING.md).
+- Bộ báo cáo cuối kỳ tổng hợp & 4 chuyên đề kỹ thuật: xem [final_reports/README.md](final_reports/README.md) và [final_reports/FINAL_REPORT.md](final_reports/FINAL_REPORT.md).
 
 ---
 
-## Cấu trúc thư mục
+## 6. Kiến trúc
 
-```
-.
-├── .github/workflows/ci.yaml     # CI 2 job: test (ruff, pytest, compose, train, summary) -> docker
-├── .pre-commit-config.yaml       # ruff (lint + format) + hook cơ bản
-├── .env.example                  # mẫu biến môi trường tùy chọn (MODEL_PATH, REQUEST_LOG_PATH, WANDB_API_KEY)
+![Kiến trúc tổng thể hệ thống MLOps](final_reports/figures/06_system_architecture.png)
+
+![Luồng Pipeline MLOps 6 bước](final_reports/figures/09_mlops_pipeline_lifecycle.png)
+
+Chi tiết đặc tả 6 bước Stage Contract, Ma trận 10 Failure Modes, Decision Log và Sequence Diagram xem tại [final_reports/03_PIPELINE_AND_ARCHITECTURE.md](final_reports/03_PIPELINE_AND_ARCHITECTURE.md).
+
+**Vòng huấn luyện lại khép kín:** Data Drift (`sms_drift_detected = 1`) đóng vai trò là cảnh báo theo dõi sớm (*Warning*). Khi thả dữ liệu gán nhãn mới vào `data/incoming/` và chạy `python -m spam_detection.train`, hệ thống tự động nạp đa nguồn → làm sạch khử trùng (`0% overlap`) → chia `70/15/15` → chọn ngưỡng trên `val` → đưa ứng viên qua **Promotion Gate đa tiêu chí** (`macro_f1 >= prod` **và** `ham_specificity >= 0.95`) → ghi nguyên tử `models/model.joblib` & `production.json` → gọi `POST /reload` để API nạp nóng bản mới không downtime (hoặc từ chối giữ nguyên bản cũ nếu ứng viên không đạt cổng).
+
+---
+
+## 7. Cấu trúc thư mục
+
+```text
+├── .github/workflows/ci.yaml      # CI 2 job: test (ruff, preprocess, 50 pytest, compose, train, summary) -> docker
+├── .pre-commit-config.yaml        # 6 git hooks (ruff, ruff-format, check-yaml, large-files, whitespace, eof)
+├── .env.example                   # mẫu biến môi trường tùy chọn (MODEL_PATH, REQUEST_LOG_PATH, WANDB_API_KEY)
 ├── .gitignore / .dockerignore / .dvcignore
-├── CONTRIBUTING.md               # quy trình nhánh, PR, commit
-├── WORKLOG_TODO.md               # danh sách việc cần làm & quy tắc cập nhật báo cáo
-├── dvc.yaml                      # định nghĩa 2 stage pipeline DVC (download -> train)
-├── docker-compose.yml            # chạy trọn bộ API (:8000) + Prometheus (:9090) + Grafana (:3000)
-├── monitoring/                   # cấu hình Prometheus & Grafana dashboard
-├── works/                        # phân công công việc từng thành viên
-├── conf/config.yaml              # toàn bộ siêu tham số (Hydra)
-├── data/                         # dữ liệu thô (không commit)
-├── models/                       # model.joblib, candidates/, registry/production.json (không commit)
-├── reports/                      # metrics.json, metrics_history.csv, confusion_matrix_*.csv, evaluation_report.md, project_report.md
-├── Dockerfile
-├── environment.yaml              # conda, Python 3.11
-├── requirements.txt              # dependency pin version
-├── pyproject.toml                # package (src-layout), cấu hình ruff & pytest
+├── CONTRIBUTING.md                # quy trình nhánh, PR, commit
+├── WORKLOG_TODO.md                # nhật ký công việc & quy tắc đồng bộ báo cáo
+├── conf/config.yaml               # cấu hình tập trung toàn hệ thống (Hydra)
+├── data/
+│   ├── incoming/                  # thả file .csv/.tsv/.jsonl mới để tự động nạp & làm sạch
+│   ├── raw/                       # dữ liệu thô tải về (không commit)
+│   └── processed/                 # train.csv, val.csv, test.csv đã làm sạch (không commit)
+├── dvc.yaml                       # đồ thị 3 stage DVC: download -> preprocess -> train
+├── Dockerfile                     # image suy luận CPU python:3.11-slim
+├── docker-compose.yml             # chạy trọn bộ API (:8000) + Prometheus (:9090) + Grafana (:3000)
+├── environment.yaml               # môi trường conda Python 3.11
+├── requirements.txt               # dependency pin version
+├── pyproject.toml                 # cấu hình package src-layout, ruff & pytest
+├── final_reports/                 # bộ báo cáo cuối kỳ (FINAL_REPORT.md, 4 chuyên đề 01..04 & 9 figures)
+├── models/                        # model.joblib, candidates/, registry/production.json (không commit)
+├── monitoring/
+│   ├── prometheus.yml             # cấu hình scrape /metrics mỗi 15s
+│   └── grafana/                   # provisioning datasource & dashboard 5 panel (Threat Ratio)
+├── reports/                       # cleaning_report.json, metrics.json, evaluation_report.md, project_report.md, presentation_script.md
 ├── src/spam_detection/
-│   ├── __init__.py
-│   ├── data.py                   # tải, đọc, chia train/test (stratify 80/20)
-│   ├── model.py                  # pipeline TF-IDF + LogReg / NB
-│   ├── evaluate.py               # metrics, threshold_sweep, xuất evaluation_report.md
-│   ├── registry.py               # model registry dạng file (ghi nguyên tử production.json)
-│   ├── promote.py                # promotion gate chặn hồi quy chất lượng
-│   ├── drift.py                  # phát hiện data & label drift ẩn danh (KS + Chi-square)
-│   ├── train.py                  # entry point Hydra, quét ngưỡng, chạy promotion gate
-│   └── api.py                    # FastAPI: /health, /model, /predict, /predict/batch, /metrics, /drift
-└── tests/
+│   ├── __init__.py                # hằng số LABELS = ("ham", "spam", "smishing")
+│   ├── data.py                    # tải đa nguồn (UCI + Mendeley SHA-256 + data/incoming/), chia 70/15/15
+│   ├── preprocess.py              # tiền xử lý 2 tầng: clean_dataset() offline + TextPreprocessor trong Pipeline
+│   ├── model.py                   # xây dựng Pipeline(prep -> tfidf -> logreg / naive_bayes)
+│   ├── evaluate.py                # chỉ số 3 lớp, chọn ngưỡng trên Val, Learning Curve, xuất báo cáo Markdown
+│   ├── registry.py                # file-based Model Registry ghi nguyên tử (os.replace) & history.jsonl
+│   ├── promote.py                 # Promotion Gate đa tiêu chí (macro_f1 & min_ham_specificity) + rollback CLI
+│   ├── drift.py                   # kiểm định KS 2 mẫu (5 đặc trưng ẩn danh) + Chi-square 3 lớp
+│   ├── train.py                   # nhạc trưởng Hydra 9 bước nối toàn bộ luồng offline
+│   └── api.py                     # FastAPI 7 endpoint (/health, /model, /reload, /predict, /batch, /metrics, /drift)
+└── tests/                         # 50 bài kiểm thử tự động (7 file, 78,1% code coverage)
     ├── conftest.py
     ├── test_data.py
+    ├── test_preprocess.py
     ├── test_model.py
     ├── test_train.py
     ├── test_registry_promote.py
@@ -274,6 +247,13 @@ dvc repro
     └── test_api.py
 ```
 
-## Trạng thái CI
+---
 
-Workflow `CI` (`.github/workflows/ci.yaml`) chạy tự động khi push hoặc mở pull request vào nhánh `main` với 2 job `test` và `docker`. Trạng thái và bảng kết quả `evaluation_report.md` hiển thị trực tiếp ở tab **Actions** (Job Summary), đồng thời upload artifact `reports` và `model`.
+## 8. Thành viên
+
+| Thành viên | MSSV | Phụ trách chính |
+|---|---|---|
+| **Khổng Lê Cường** | `20260095E` | Môi trường & Nền tảng: thiết lập repo, `pyproject.toml`, `environment.yaml`, `requirements.txt`, `pre-commit`/`ruff`, kiến trúc Pipeline 6 bước, tổng hợp `README.md` & bộ báo cáo cuối kỳ |
+| **Ngô Việt Bắc** | `20260102E` | Dữ liệu, Tiền xử lý & Huấn luyện: `data.py` (đa nguồn SHA-256 + `data/incoming/`), `preprocess.py` 2 tầng, `model.py`, `evaluate.py` (3 lớp, chọn ngưỡng `val`, Learning Curve), `train.py` (Hydra), `registry.py` & `promote.py` |
+| **Nguyễn Thế Anh** | `20260266E` | Serving & Observability: FastAPI 7 endpoint + `POST /reload` (`api.py`), log ẩn danh 0% raw SMS, `Dockerfile`, `docker-compose.yml`, Prometheus & Grafana Dashboard 5 panel |
+| **Hà Ngọc Huy** | `20260084E` | Kiểm thử, Drift & CI/CD: bộ `50` bài kiểm thử (`tests/`), `drift.py` (KS 2 mẫu + Chi-square 3 lớp), xuất báo cáo tự động, `dvc.yaml` & GitHub Actions 2 Job (`ci.yaml`) |

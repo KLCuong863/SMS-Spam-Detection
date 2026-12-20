@@ -10,9 +10,9 @@
 - Hà Ngọc Huy — MSSV: `20260084E`
 
 **Kho mã nguồn (Repository):** https://github.com/KLCuong863/SMS-Spam-Detection
-**Phiên bản đối chiếu:** `v0.2.0` (nhánh `feat/cuong-env`, ngày cập nhật `2026-12-19`)
+**Nhánh đối chiếu:** `feat/cuong-env` (ngày cập nhật `2026-12-19`)
 **Bộ tài liệu chuyên đề đi kèm:** [README.md](README.md) · [01_DATA_AND_PREPROCESSING.md](01_DATA_AND_PREPROCESSING.md) · [02_MODEL_AND_EVALUATION.md](02_MODEL_AND_EVALUATION.md) · [03_PIPELINE_AND_ARCHITECTURE.md](03_PIPELINE_AND_ARCHITECTURE.md) · [04_SERVING_MONITORING_CICD.md](04_SERVING_MONITORING_CICD.md)
-**Trạng thái kiểm chứng thực tế:** Toàn bộ số liệu kiểm thử (`50/50 PASSED`, `pytest 8.3.4`), tổng độ phủ mã nguồn (`78.1%`, đo thực tế qua Python `3.12.2` `sys.monitoring`), phân tích tĩnh (`ruff` 0 lỗi, `pre-commit` 6/6 PASS), huấn luyện 3 lớp (`run_id = logreg_20261219-081628`), benchmark độ trễ API, kiểm định Drift 3 lớp (`KS-test + Chi-square`) và Docker build (`python:3.11-slim`) + smoke test 7 endpoint đều được đo trực tiếp trên hệ thống. *(Ghi chú trung thực: `conda env create`, `dvc repro`, giao diện web Grafana `:3000` và lần chạy GitHub Actions remote trên nhánh `v0.2.0` chưa được kích hoạt trực tiếp và được phân tách rõ tại Mục 12.3.)*
+**Trạng thái kiểm chứng thực tế:** Toàn bộ số liệu kiểm thử (`50/50 PASSED`, `pytest 8.3.4`), tổng độ phủ mã nguồn (`78.1%`, đo thực tế qua Python `3.12.2` `sys.monitoring`), phân tích tĩnh (`ruff` 0 lỗi, `pre-commit` 6/6 PASS), huấn luyện 3 lớp (`run_id = logreg_20261219-081628`), benchmark độ trễ API, kiểm định Drift 3 lớp (`KS-test + Chi-square`) và Docker build (`python:3.11-slim`) + smoke test 7 endpoint đều được đo trực tiếp trên hệ thống. *(Ghi chú trung thực: `conda env create`, `dvc repro`, giao diện web Grafana `:3000` và lần chạy GitHub Actions remote chưa được kích hoạt trực tiếp và được phân tách rõ tại Mục 12.3.)*
 
 ---
 
@@ -63,7 +63,7 @@ Báo cáo trình bày kiến trúc, quá trình thiết kế và kết quả ki�
 
 ### 1.1 Tóm tắt 3 Lựa chọn Cốt lõi (Dataset – Model – Environment)
 
-| Hạng mục | Lựa chọn của nhóm (`v0.2.0`) | Vai trò trong vòng đời vận hành MLOps |
+| Hạng mục | Lựa chọn của nhóm | Vai trò trong vòng đời vận hành MLOps |
 | :--- | :--- | :--- |
 | **Bộ dữ liệu (Dataset)** | **UCI SMS Spam Collection** (`5.574` tin) + **Mendeley Balanced Spam & Smishing Dataset** (`10.191` tin, SHA-256) + **Drop-in `data/incoming/`** | Hợp nhất thành **`9.095` tin sạch duy nhất** 3 lớp (`ham / spam / smishing`), chia Stratified `70/15/15` (`0% overlap`) và hỗ trợ nạp dữ liệu mới không cần sửa code. |
 | **Mô hình (Model)** | **`TextPreprocessor` + TF-IDF (8.000, 1–2 gram) + Logistic Regression (`balanced`)** (Champion) và **Multinomial Naive Bayes** (Đối chứng) | Đóng gói nguyên khối trong `sklearn.Pipeline` (`461,4 KB`) để loại bỏ *training–serving skew*, đạt `Macro-F1 = 0,9647` và suy luận `3,56 ms` trên CPU. |
@@ -234,9 +234,9 @@ Mỗi lần chạy `python -m spam_detection.train` (hoặc override Hydra CLI n
 
 Trọng tâm kỹ thuật của dự án là **Pipeline MLOps khép kín gồm 6 bước vận hành chính**, trong đó mọi chuyển giao giữa các bước đều đi qua **artifact định danh rõ ràng**, kiểm soát bởi lớp tái lập/phiên bản (`Git`, `Hydra`, `dvc.yaml` 3 stage, `SHA-256`) và bảo vệ bởi các cổng kiểm chứng tự động.
 
-![Luồng Pipeline MLOps v0.2.0 đầu-cuối 6 bước](figures/09_mlops_pipeline_lifecycle.png)
+![Luồng Pipeline MLOps đầu-cuối 6 bước](figures/09_mlops_pipeline_lifecycle.png)
 
-*Hình 4.1: Luồng Pipeline MLOps v0.2.0 đọc từ trái sang phải qua 6 bước vận hành chính — (1) Nạp đa nguồn & Làm sạch 2 tầng → (2) Huấn luyện 3 lớp & Chọn ngưỡng trên Val → (3) Promotion Gate đa tiêu chí (PASS đi tiếp / REJECT chặn hồi quy giữ bản cũ) → (4) Kho Mô hình nguyên tử → (5) Phục vụ API 3 lớp & `POST /reload` → (6) Giám sát & Drift 3 lớp (kèm vòng phản hồi khép kín thả dữ liệu mới vào `data/incoming/`) — hậu thuẫn bởi 2 lớp nền bên dưới (Tái lập/Phiên bản và CI/CD 2 Job).*
+*Hình 4.1: Luồng Pipeline MLOps đọc từ trái sang phải qua 6 bước vận hành chính — (1) Nạp đa nguồn & Làm sạch 2 tầng → (2) Huấn luyện 3 lớp & Chọn ngưỡng trên Val → (3) Promotion Gate đa tiêu chí (PASS đi tiếp / REJECT chặn hồi quy giữ bản cũ) → (4) Kho Mô hình nguyên tử → (5) Phục vụ API 3 lớp & `POST /reload` → (6) Giám sát & Drift 3 lớp (kèm vòng phản hồi khép kín thả dữ liệu mới vào `data/incoming/`) — hậu thuẫn bởi 2 lớp nền bên dưới (Tái lập/Phiên bản và CI/CD 2 Job).*
 
 ### 4.1 Đặc tả 6 bước Pipeline (End-to-End Stage Contract)
 
@@ -264,9 +264,9 @@ Trọng tâm kỹ thuật của dự án là **Pipeline MLOps khép kín gồm 6
 | **[5] Serving** | Payload rỗng/khoảng trắng, > 5.000 ký tự, batch > 256, hoặc lỗi I/O ổ đĩa khi ghi log | Pydantic chặn `422`; `_log_anonymous_metadata()` bọc `try/except OSError` không làm sập request | Đã test (10 ca `422` trong `test_api.py`) |
 | **[6] Drift** | Chưa có log request khi chạy `drift.py` | Trả JSON chuẩn `status: "insufficient_data"`, `drift_detected: false` | Đã test (`test_drift.py`) |
 
-![Sơ đồ kiến trúc tổng thể hệ thống MLOps v0.2.0](figures/06_system_architecture.png)
+![Sơ đồ kiến trúc tổng thể hệ thống MLOps](figures/06_system_architecture.png)
 
-*Hình 4.2: Sơ đồ triển khai 10 thành phần phần mềm và luồng kết nối hạ tầng cho phiên bản 3 lớp `v0.2.0`.*
+*Hình 4.2: Sơ đồ triển khai 10 thành phần phần mềm và luồng kết nối hạ tầng cho hệ thống phân loại 3 lớp.*
 
 ### 4.3 Các dịch vụ trong `docker-compose.yml`
 
@@ -278,7 +278,7 @@ Trọng tâm kỹ thuật của dự án là **Pipeline MLOps khép kín gồm 6
 
 ### 4.4 Bảng Quyết định Kỹ thuật (Architecture & Pipeline Decision Log)
 
-| # | Hạng mục quyết định | Lựa chọn đã cài đặt (`v0.2.0`) | Lý do & Đánh đổi chấp nhận | Nơi phản ánh trong mã |
+| # | Hạng mục quyết định | Lựa chọn đã cài đặt | Lý do & Đánh đổi chấp nhận | Nơi phản ánh trong mã |
 | :---: | :--- | :--- | :--- | :--- |
 | **1** | Bổ sung nguồn dữ liệu | Chọn Mendeley `Dataset_10191.csv` (3 lớp, tải trực tiếp + SHA-256) thay vì NUS SMS (100% `ham`, gây lệch 80:1) | Mở rộng bài toán lên 3 lớp thực tế (`ham/spam/smishing`) và bổ sung +3.628 tin đe dọa duy nhất | `data.py`, `conf/config.yaml` |
 | **2** | Khử trùng & xung đột nhãn | Khử 6.438 dòng trùng trước `split`; tinh chỉnh 196 `uci:spam → smishing`; loại 232 xung đột mơ hồ | Đạt **0% overlap** giữa `train`/`val`/`test`, tránh ảo điểm; chấp nhận giảm quy mô từ 15.765 xuống 9.095 dòng sạch | `preprocess.py` |
@@ -485,7 +485,7 @@ Pipeline kiểm định tự động gồm **3 lớp cổng nối tiếp** (`per
 
 ## 10. Kết quả Demo & Kiểm chứng Tổng hợp
 
-Toàn bộ kịch bản end-to-end bản **v0.2.0** đã được thực thi và quan sát trực tiếp trên máy local (Windows Python `3.12.2` `.venv` + Docker Desktop `28.3.0` Linux Python `3.11`):
+Toàn bộ kịch bản end-to-end đã được thực thi và quan sát trực tiếp trên máy local (Windows Python `3.12.2` `.venv` + Docker Desktop `28.3.0` Linux Python `3.11`):
 
 | Kịch bản kiểm chứng | Lệnh thực thi | Kết quả quan sát thực tế | Trạng thái |
 | :--- | :--- | :--- | :---: |
@@ -536,7 +536,7 @@ Giá trị cốt lõi của kỹ thuật MLOps được chứng minh rõ nhất 
 
 Dựa trên các thành phần đã cài đặt và kiểm chứng thực tế trên kho mã nguồn, dự án hiện đạt **Level 1.8 (ML Pipeline Automation hoàn chỉnh + CI/CD 2 Job + Promotion Gate + Observability & Drift mức tiền-Production Level 2)**:
 
-| Cấp độ trưởng thành | Tiêu chí đặc trưng | Mức độ đáp ứng của Dự án (`v0.2.0`) |
+| Cấp độ trưởng thành | Tiêu chí đặc trưng | Mức độ đáp ứng của Dự án |
 | :--- | :--- | :--- |
 | **Level 0 — Manual Process** | Huấn luyện thủ công rời rạc, không kiểm thử, không tách train/serve, không theo dõi phiên bản. | **Đã vượt qua hoàn toàn** |
 | **Level 1 — ML Pipeline Automation** | Đường ống dữ liệu & huấn luyện tái lập (`dvc.yaml`, Hydra, SHA-256), tiền xử lý gắn trong `Pipeline`, tách 3 tập `train/val/test`, Promotion Gate + Atomic Registry, Serving API + `POST /reload` + Docker Compose + Giám sát Prometheus/Grafana & Drift 3 lớp. | **Đã hoàn thành đầy đủ & có số liệu kiểm chứng thực tế** |
@@ -544,7 +544,7 @@ Dựa trên các thành phần đã cài đặt và kiểm chứng thực tế t
 
 ### 12.2 Đối chiếu Checklist 10 Hạng mục Môn học IT5414
 
-| Nhóm yêu cầu MLOps (IT5414) | Nơi đáp ứng trong repo (`v0.2.0`) | Trạng thái | Ghi chú / Hạng mục mở rộng |
+| Nhóm yêu cầu MLOps (IT5414) | Nơi đáp ứng trong repo | Trạng thái | Ghi chú / Hạng mục mở rộng |
 | :--- | :--- | :---: | :--- |
 | **1. Quản lý mã nguồn (Git)** | 4 nhánh `feat/*`, `CONTRIBUTING.md`, `.gitignore`, `.pre-commit-config.yaml` | **Đạt** | Bật Branch Protection trên GitHub UI sau khi merge PR |
 | **2. Quản lý dữ liệu & Pipeline (DVC)** | `dvc.yaml` (3 stage `download → preprocess → train`), SHA-256 fingerprint, `data/incoming/` | **Đạt 1 phần** | Đã có `dvc.yaml` 3 stage + SHA-256; chưa chạy `dvc repro` sinh `dvc.lock` do host chưa cài `dvc` |
@@ -554,12 +554,12 @@ Dựa trên các thành phần đã cài đặt và kiểm chứng thực tế t
 | **6. Kiểm thử tự động, Lint & Coverage** | `tests/` (7 file, **50 tests**, **`78,1%` coverage**), `pyproject.toml` (`ruff`, `pytest`) | **Đạt** | 50/50 passed (`2,35s`), bao phủ tiền xử lý, bảo mật log, hot-reload & Promotion Gate |
 | **7. CI/CD & Truyền Artifact** | `.github/workflows/ci.yaml` (2 job `test` + Job Summary → `docker` 7 API smoke) | **Đạt** | Chạy tự động trên GitHub Actions ngay khi mở PR `feat/cuong-env → main` |
 | **8. Triển khai Online, Batch & Reload** | `api.py` (`/predict`, `/predict/batch`, `POST /reload`, `lifespan`) | **Đạt** | p50 `3,56 ms` (Online), `0,377 ms/tin` (Batch 50), hỗ trợ nạp nóng không downtime |
-| **9. Nén mô hình** | *(Không áp dụng ở v0.2.0)* | **Chưa làm** | Artifact 3 lớp chỉ **`461,4 KB`** (~3,6 ms CPU); có thể bật `joblib compress=3` ở bản sau |
+| **9. Nén mô hình** | *(Chưa áp dụng)* | **Chưa làm** | Artifact 3 lớp chỉ **`461,4 KB`** (~3,6 ms CPU); có thể bật `joblib compress=3` ở bản sau |
 | **10. Giám sát Drift, Logs & Alert** | `drift.py` (KS + Chi2 3 lớp), `logs/requests.jsonl` ẩn danh, `/metrics`, `monitoring/` | **Đạt 1 phần** | Đủ 5 series Prometheus + dashboard 5 panel; chưa cấu hình file `alerts.yml` 2 mức |
 
 ### 12.3 Các Hạn chế Hiện tại (Đánh giá trung thực)
 1. **Dữ liệu chủ yếu là tiếng Anh & có một phần mẫu tăng cường:** Một bộ phận tập Mendeley là dữ liệu tăng cường đồng nghĩa (*near-duplicate*); hệ thống cần tiếp tục thu thập thêm SMS tiếng Việt / lừa đảo thực tế qua `data/incoming/`.
-2. **Chưa chạy thực tế một số công cụ ngoài môi trường host:** `conda env create`, `dvc repro` (`dvc.lock`), giao diện web Grafana `:3000` và lần chạy GitHub Actions remote cho `v0.2.0` (chưa mở PR `feat/cuong-env → main`).
+2. **Chưa chạy thực tế một số công cụ ngoài môi trường host:** `conda env create`, `dvc repro` (`dvc.lock`), giao diện web Grafana `:3000` và lần chạy GitHub Actions remote (chưa mở PR `feat/cuong-env → main`).
 3. **Thiếu file luật cảnh báo tự động Grafana & ngưỡng hiệu ứng $D_{\text{KS}}$:** Hiện đã có gauge `sms_drift_detected` (0/1) trên dashboard nhưng chưa khai báo `monitoring/grafana/provisioning/alerting/alerts.yml` (Vàng/Đỏ) và ngưỡng hiệu ứng tối thiểu $D_{\text{KS}} \ge \tau_{\text{KS}}$ để chống nhạy quá mức khi cỡ mẫu lớn.
 4. **Độ phủ unit test của `train.py` còn thấp (`19,7%`):** Mặc dù `train.py` chạy E2E thành công và được kiểm định ở CI Job 1, việc bổ sung một test gọi `train.run()` trên dữ liệu tổng hợp `tmp_path` sẽ nâng tổng độ phủ từ `78,1%` lên `> 88%`.
 5. **Chưa có Continuous Deployment (CD) lên Cloud & vòng lặp CT tự động:** Image Docker hiện được kiểm định trên runner CI, chưa tự động push lên GHCR và triển khai lên Cloud Run/VPS.

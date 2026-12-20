@@ -2,7 +2,7 @@
 
 - **Trường:** Đại học Bách khoa Hà Nội — Học phần **MLOps — Vận hành hệ thống học máy (`IT5414`)**
 - **Repository:** https://github.com/KLCuong863/SMS-Spam-Detection
-- **Phiên bản hệ thống đối chiếu:** `v0.2.0` (nhánh `feat/cuong-env`, ngày cập nhật `2026-12-19`)
+- **Nhánh đối chiếu:** `feat/cuong-env` (ngày cập nhật `2026-12-19`)
 - **Bài toán:** Phân loại tự động tin nhắn SMS thành **3 lớp** (`ham`, `spam`, `smishing`) theo vòng đời **MLOps thuần CPU (Google Cloud Maturity ~Level 1.8)** — tái lập được, kiểm chứng được, bảo vệ quyền riêng tư.
 
 ---
@@ -16,11 +16,11 @@
 | **[02_MODEL_AND_EVALUATION.md](02_MODEL_AND_EVALUATION.md)** | **Chuyên đề 2 — Mô hình 3 lớp & Đánh giá** | So sánh `logreg` vs `naive_bayes`, ma trận nhầm lẫn 3×3, ROC One-vs-Rest, tự động chọn ngưỡng trên `val` (`0.60`), Đường cong học 3 lớp (`Learning Curve`), Hydra config và Promotion Gate đa tiêu chí. |
 | **[03_PIPELINE_AND_ARCHITECTURE.md](03_PIPELINE_AND_ARCHITECTURE.md)** | **Chuyên đề 3 — Kiến trúc & Pipeline MLOps 6 bước** | Sơ đồ vòng đời 6 bước, kiến trúc 10 thành phần, bảng Stage Contract, hợp đồng giao diện 9 module, bảng Quyết định kỹ thuật (Decision Log), ma trận 10 Failure Modes, Sequence Diagram & Cây quyết định Drift → Retrain. |
 | **[04_SERVING_MONITORING_CICD.md](04_SERVING_MONITORING_CICD.md)** | **Chuyên đề 4 — Serving, Giám sát, Kiểm thử & CI/CD** | FastAPI 7 endpoint (kể cả `POST /reload` nạp nóng), Benchmark độ trễ Online vs Batch, bảo mật log ẩn danh (`0% raw SMS`), Docker Compose + Prometheus/Grafana, công thức & bảng chi tiết KS-Test 5 đặc trưng + Chi-square 3 lớp, 50 test (`78,1%` coverage) & CI/CD 2 job. |
-| **[figures/](figures/)** | **9 biểu đồ & sơ đồ độ phân giải cao** | Toàn bộ 9 ảnh PNG thực nghiệm và sơ đồ kiến trúc `01..09_*.png` trích xuất trực tiếp từ dữ liệu và benchmark thật của bản `v0.2.0`. |
+| **[figures/](figures/)** | **9 biểu đồ & sơ đồ độ phân giải cao** | Toàn bộ 9 ảnh PNG thực nghiệm và sơ đồ kiến trúc `01..09_*.png` trích xuất trực tiếp từ dữ liệu và benchmark thật của hệ thống. |
 
 ---
 
-## 2. Tóm tắt Kết quả Kiểm chứng Cốt lõi (`v0.2.0`)
+## 2. Tóm tắt Kết quả Kiểm chứng Cốt lõi
 
 | Hạng mục | Kết quả thực tế đã kiểm chứng |
 | :--- | :--- |
