@@ -1,0 +1,26 @@
+{
+  "single_predict_examples": {
+    "ham": {
+      "text": "Hey, are we still meeting for lunch at noon near the library?"
+    },
+    "spam": {
+      "text": "WINNER! Free ringtone voucher for your mobile! Reply WIN to 85069 now. 150p/msg."
+    },
+    "smishing": {
+      "text": "URGENT! Your bank account has been suspended due to unusual activity. Verify immediately at http://bit.ly/verify-bank-now"
+    }
+  },
+  "batch_predict_payload": {
+    "texts": [
+      "Hey, are we still meeting for lunch at noon near the library?",
+      "Your appointment with Dr. Smith is confirmed for Tuesday at 3:30 PM.",
+      "Thanks for helping me debug the Docker build earlier, really appreciate it!",
+      "WINNER! Free ringtone voucher for your mobile! Reply WIN to 85069 now. 150p/msg.",
+      "Exclusive mobile offer: Get 500 FREE texts and weekend calls! Reply CLAIM to 87121. Opt out text STOP.",
+      "SPECIAL PROMO: 2-for-1 cinema tickets every Friday! Text MOVIE to 81010 to receive your free voucher.",
+      "URGENT! Your bank account has been suspended due to unusual activity. Verify immediately at http://bit.ly/verify-bank-now",
+      "USPS Delivery Notice: Your package is held at the warehouse due to unpaid customs fee ($2.99). Pay now: http://usps-track-fee.com/pay",
+      "Security Alert: A new device logged into your PayPal account. If this was not you, call 08712300220 immediately or click http://paypal-secure-check.info"
+    ]
+  }
+}
