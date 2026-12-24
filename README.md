@@ -169,6 +169,21 @@ docker compose ps
 docker compose down
 ```
 
+**Đóng gói toàn bộ hệ thống để chạy trên máy không có Internet:** Trên máy có mạng, script build API image từ code hiện tại, lấy image Prometheus/Grafana, lưu cả ba image vào một TAR, xuất model có manifest SHA-256, rồi chép Compose config và monitoring config vào một thư mục gói. Chuyển **toàn bộ thư mục gói** qua LAN nội bộ hoặc phương tiện lưu trữ được công ty cho phép.
+
+```bash
+# Máy online: cần Docker đang chạy và models/model.joblib đã có
+bash scripts/export_offline_deployment.sh /path/to/approved-share/sms-spam-offline
+
+# Máy offline: giải nén/chép thư mục gói vào máy đã cài Docker Engine + Compose v2
+cd /path/to/sms-spam-offline
+./install.sh
+```
+
+`install.sh` nạp ba image bằng `docker load`, kiểm tra và cài model, rồi chạy đủ API (`:8000`), Prometheus (`:9090`) và Grafana (`:3000`) với `--pull never`, nên máy offline không cần tải image. Model được xác minh bằng SHA-256 rồi thay nguyên tử. Máy online và offline cần cùng kiến trúc CPU (ví dụ đều `arm64` hoặc đều `amd64`); nếu khác, cần build API image cho đúng kiến trúc đích.
+
+Khi chỉ cập nhật model, có thể chuyển ZIP model mới và cài lại vào `models/model.joblib`, sau đó gọi `POST /reload`; không cần chuyển lại image nếu code/dependencies không đổi.
+
 **Pipeline dữ liệu (`dvc.yaml`):** định nghĩa chuẩn **3 stage** phụ thuộc nhau: `download` (`data.py`) → `preprocess` (`preprocess.py`, sinh `data/processed/{train,val,test}.csv` và `reports/cleaning_report.json`) → `train` (`train.py`, sinh `models/model.joblib` và `reports/metrics.json`). Có thể chạy bằng `dvc repro` khi cài `dvc`.
 
 **Giám sát Drift 3 lớp & Rollback:** API chỉ ghi 5 đặc trưng số ẩn danh (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) và nhãn dự đoán vào `logs/requests.jsonl` (**0% raw SMS**). Lệnh `python -m spam_detection.drift` chạy kiểm định KS 2 mẫu và Chi-square 3 lớp so với `reports/reference_features.csv`, ghi `reports/drift_latest.json` (hiển thị tại `GET /drift` và gauge `sms_drift_detected`). Khi cần quay về phiên bản cũ:
