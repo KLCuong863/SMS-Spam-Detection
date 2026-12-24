@@ -5,7 +5,7 @@
 
 - **Cập nhật lần cuối:** 2026-12-24
 - **Phạm vi hệ thống:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí & `POST /reload`
-- **Nhánh đối chiếu:** `feat/huy-offline-model-transfer` (chưa commit; dựa trên `main` tại `c3c5037`)
+- **Nhánh đối chiếu:** `feat/huy-offline-model-transfer` — upstream tại `06f2efe`; còn thay đổi cục bộ chưa commit ở README, offline Compose và change log.
 - **Repository:** https://github.com/KLCuong863/SMS-Spam-Detection
 
 ---
@@ -97,7 +97,7 @@ flowchart LR
 
 ### 3.4 Chuyển model tới máy offline
 
-`scripts/export_offline_deployment.sh` trên máy online build image API từ code hiện tại, pull Prometheus/Grafana, lưu cả ba image vào `docker-images.tar`, xuất ZIP model có manifest SHA-256, và gom Compose cùng monitoring config vào thư mục triển khai. Người vận hành chuyển cả thư mục qua LAN nội bộ hoặc thiết bị lưu trữ được công ty cho phép. `install.sh` trên máy offline chạy `docker load`, cài model sau khi xác minh kích thước/hash, rồi gọi Compose với `--pull never` để bật đủ ba service mà không tải image. Compose offline không khai báo build cho API; nó chỉ chạy image đã nạp sẵn. Máy đích cần Docker Engine + Compose v2 và cùng kiến trúc CPU với image đã đóng gói.
+`scripts/export_offline_deployment.sh` trên máy online build image API từ code hiện tại, pull Prometheus/Grafana, lưu cả ba image vào `docker-images.tar`, xuất ZIP model có manifest SHA-256, và gom Compose cùng monitoring config vào thư mục triển khai. Người vận hành chuyển cả thư mục qua LAN nội bộ hoặc thiết bị lưu trữ được công ty cho phép. `install.sh` trên máy offline chạy `docker load`, cài model sau khi xác minh kích thước/hash, rồi gọi Compose với `--pull never` để bật đủ ba service mà không tải image. Compose offline không khai báo build cho API; nó chỉ chạy image đã nạp sẵn. Grafana được cấu hình tắt plugin preinstall và kiểm tra cập nhật để không cần Internet khi khởi động. Máy đích cần Docker Engine + Compose v2 và cùng kiến trúc CPU với image đã đóng gói.
 
 Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoài ý muốn trong lúc chuyển; nó không xác thực danh tính người tạo bundle. Gói model cần được lấy từ nguồn tin cậy và chuyển theo quy trình nội bộ đã được duyệt. Docker image cùng các Python dependencies phải được chuẩn bị sẵn trên máy offline.
 
@@ -230,4 +230,4 @@ Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoà
 | 2026-12-19 (19:10) | `81d223c` (`feat/cuong-env`) | **Đồng bộ toàn diện lên phân loại 3 lớp (`ham/spam/smishing`):** đa nguồn UCI + Mendeley (SHA-256) + `data/incoming/`, tiền xử lý 2 tầng `preprocess.py`, chia 3 tập `70/15/15` (0% overlap), chọn ngưỡng trên `val` (`0.60`), Promotion Gate đa tiêu chí, `POST /reload`, `dvc.yaml` 3 stage, **`Macro-F1 = 0.9647`**, **`Ham Specificity = 0.9959`**, **`Log Loss = 0.0975`**, **50/50 pytest & Docker 7 endpoint PASS**. |
 | 2026-12-19 (22:45) | `feat/cuong-env` | **Nâng cấp `final_reports/` đạt chuẩn báo cáo MLOps HUST & cập nhật `presentation_script.md`:** đo thực tế độ phủ mã `78,1%` (`sys.monitoring`, `api.py 98,4%`, `preprocess.py 96,5%`, `evaluate.py 95,0%`), bổ sung công thức + bảng 5 đặc trưng KS-Test/Chi-square, mục 5 Sự cố Vận hành Thật, đánh giá Google Cloud MLOps Maturity (~Level 1.8), Runbook, tài liệu tham khảo (Sculley 2015, Google Cloud 2023) và Phụ lục checklist file demo. |
 | 2026-12-20 (01:25) | `feat/cuong-env` | **Sửa URL tải Mendeley cho CI & chuẩn hóa `README.md`:** chuyển URL tải `Dataset_10191.csv` trong `conf/config.yaml` & `src/spam_detection/data.py` sang URL S3 công khai chính thức của Mendeley (giữ nguyên xác thực SHA-256 `68f464b4...`) để tránh cổng web `data.mendeley.com` chặn IP GitHub Actions; đồng thời viết lại `README.md` theo bố cục 8 mục chuẩn HUST MLOps. |
-| 2026-12-24 | `feat/huy-offline-model-transfer` | Thêm CLI export/install model, script gom API/Prometheus/Grafana images và script nạp/khởi chạy full stack offline. Ruff check/format, cú pháp shell/Python, Compose config và thử export/install model cục bộ PASS; Docker daemon chưa chạy nên chưa build/pull image hoặc xác minh giữa hai máy thật. |
+| 2026-12-24 | `feat/huy-offline-model-transfer` | Thêm CLI export/install model, script gom API/Prometheus/Grafana images, script nạp/khởi chạy full stack offline và tắt Grafana plugin/update checks khi offline. Ruff check/format, cú pháp shell/Python, Compose config, Docker package build/load/start và HTTP smoke test (`/health`, `/model`, `/predict`, Prometheus ready/target up, Grafana health) PASS trên máy hiện tại; chưa thử chuyển sang máy vật lý thứ hai không có mạng. |

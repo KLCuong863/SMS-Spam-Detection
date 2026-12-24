@@ -180,7 +180,7 @@ cd /path/to/sms-spam-offline
 ./install.sh
 ```
 
-`install.sh` nạp ba image bằng `docker load`, kiểm tra và cài model, rồi chạy đủ API (`:8000`), Prometheus (`:9090`) và Grafana (`:3000`) với `--pull never`, nên máy offline không cần tải image. Model được xác minh bằng SHA-256 rồi thay nguyên tử. Máy online và offline cần cùng kiến trúc CPU (ví dụ đều `arm64` hoặc đều `amd64`); nếu khác, cần build API image cho đúng kiến trúc đích.
+`install.sh` nạp ba image bằng `docker load`, kiểm tra và cài model, rồi chạy đủ API (`:8000`), Prometheus (`:9090`) và Grafana (`:3000`) với `--pull never`, nên máy offline không cần tải image. Cấu hình offline cũng tắt Grafana plugin preinstall và kiểm tra cập nhật qua mạng. Model được xác minh bằng SHA-256 rồi thay nguyên tử. Máy online và offline cần cùng kiến trúc CPU (ví dụ đều `arm64` hoặc đều `amd64`); nếu khác, cần build API image cho đúng kiến trúc đích.
 
 Khi chỉ cập nhật model, có thể chuyển ZIP model mới và cài lại vào `models/model.joblib`, sau đó gọi `POST /reload`; không cần chuyển lại image nếu code/dependencies không đổi.
 
