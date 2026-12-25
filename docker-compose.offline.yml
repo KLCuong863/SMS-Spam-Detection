@@ -1,6 +1,6 @@
 services:
   api:
-    image: sms-spam-api:latest
+    image: ${REGISTRY_HOST:?Set REGISTRY_HOST in .env}/sms-spam-api:latest
     ports:
       - "8000:8000"
     environment:
@@ -14,7 +14,7 @@ services:
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:v2.55.1
+    image: ${REGISTRY_HOST:?Set REGISTRY_HOST in .env}/sms-prometheus:v2.55.1
     ports:
       - "9090:9090"
     volumes:
@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:11.3.0
+    image: ${REGISTRY_HOST:?Set REGISTRY_HOST in .env}/sms-grafana:11.3.0
     ports:
       - "3000:3000"
     environment:

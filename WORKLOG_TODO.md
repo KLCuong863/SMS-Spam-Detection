@@ -36,9 +36,9 @@ File này lưu **các công việc cần làm tiếp theo** và **quy tắc bắ
 - [x] **Hiển thị `reports/evaluation_report.md` lên GitHub Actions Step Summary:** Đã thêm vào `.github/workflows/ci.yaml` kèm smoke test `/predict/batch`.
 - [x] **Nâng cấp API (`latency_ms`, `POST /predict/batch`), thêm `.env.example`, loại `prj tham khao/` khỏi `.gitignore`/`.dockerignore`.**
 - [x] **Thêm luồng chuyển model tới máy offline:** `model_transfer.py` xuất ZIP với manifest SHA-256 và cài model bằng kiểm tra hash + `os.replace`; hỗ trợ vận chuyển ZIP qua LAN nội bộ hoặc thiết bị lưu trữ được duyệt.
-- [x] **Thêm gói triển khai full stack offline:** script online build API image, lấy Prometheus/Grafana images, lưu chung TAR và gom model/config; script offline `docker load`, xác minh/cài model và chạy Compose với `--pull never`.
-- [x] **Chạy thử gói full stack trên máy hiện tại:** cài model, khởi chạy ba container; API `/health`, `/model`, `/predict`, Prometheus ready/target up và Grafana health đều trả lời; sau đó đã dừng container.
-- [ ] **Kiểm chứng full stack offline trên hai máy:** bật Docker trên máy online, chạy script export, chuyển gói qua kênh được duyệt, chạy `install.sh` trên máy không mạng, kiểm tra API/Prometheus/Grafana và cập nhật kết quả thực tế.
+- [x] **Thêm gói triển khai full stack offline dạng TAR:** (luồng trước) script build/pull rồi gom API, Prometheus/Grafana vào TAR; script offline `docker load`, cài model và chạy Compose.
+- [x] **Thêm Docker Registry HTTP và HTTP file server trong LAN:** registry giữ Docker images; file server cung cấp installer cùng gói model/config; B tải chúng tự động. Chưa xác minh push/pull thật.
+- [ ] **Kiểm chứng triển khai qua LAN Registry:** cấu hình Docker insecure registry trên host/build/deploy, chạy export và install, kiểm tra API/Prometheus/Grafana trên máy B ARM64 và/hoặc AMD64.
 - [x] **Đồng bộ `README.md`, `works/nguyentacchung.md` và `reports/project_report.md`** (8 metric, sơ đồ Mermaid tô màu, 27 tests).
 - [x] **Kiểm chứng lại Docker build + 6/6 API smoke test (`/health`, `/predict`, `/predict/batch`, `422`, log sạch, train trong container).**
 - [ ] **Mở Pull Request từ `feat/cuong-env` → `main` trên GitHub:**
