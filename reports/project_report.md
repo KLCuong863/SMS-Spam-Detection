@@ -3,9 +3,15 @@
 > **Tài liệu sống (Living Report):** Báo cáo này tổng hợp toàn bộ kiến trúc, pipeline MLOps, công nghệ, dữ liệu đa nguồn, tiền xử lý 2 tầng, mô hình 3 lớp, kết quả thực nghiệm, kiểm thử và nhận xét kỹ thuật của dự án.
 > **Quy tắc bảo trì:** Mọi thay đổi về source code, cấu hình (`conf/config.yaml`), bộ test, CI/Docker hoặc mỗi lần chạy lại huấn luyện (`python -m spam_detection.train`) đều **phải cập nhật lại báo cáo này** theo hướng dẫn trong [WORKLOG_TODO.md](../WORKLOG_TODO.md).
 
+<<<<<<< HEAD
 - **Cập nhật lần cuối:** 2026-12-25 (18:45 GMT+7)
 - **Phạm vi hệ thống:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí, **`AutoDriftMonitor` tự động cập nhật** & cô lập hoàn toàn cụm container `sms_v2` (`:8001/:19091/:3001`, `monitoring_v2/`)
 - **Nhánh đối chiếu:** `sms_v2` (rẽ từ `feat/cuong-env` @ `49d6a9f` = `origin/main`)
+=======
+- **Cập nhật lần cuối:** 2026-12-25
+- **Phạm vi hệ thống:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí & `POST /reload`
+- **Nhánh đối chiếu:** `feat/huy-offline-model-transfer`; các thay đổi cục bộ chưa commit đang cập nhật README, tài liệu LAN, scripts triển khai, Compose và change log.
+>>>>>>> feat/huy-offline-model-transfer
 - **Repository:** https://github.com/KLCuong863/SMS-Spam-Detection
 
 ---
@@ -93,6 +99,15 @@ flowchart LR
 | `drift.py` | `extract_text_features`, `detect_feature_drift`, `detect_label_shift`, `run_drift_check` | KS 2 mẫu trên 5 đặc trưng ẩn danh + Chi-square 3 lớp → `reports/drift_latest.json` |
 | `train.py` | `@hydra.main(config_path="../../conf", config_name="config")` | Tự động chạy `run_preprocess` → train 2 model → chọn ngưỡng trên `val` → đánh giá `test` → Learning Curve → Promotion Gate → xuất `metrics.json` & `evaluation_report.md` |
 | `api.py` | `GET /health`, `/model`, `/metrics`, `/drift`; `POST /predict`, `/predict/batch`, `/reload` | Phục vụ 3 lớp (`ham/spam/smishing`), hot-reload không downtime, Prometheus `/metrics`, log ẩn danh (0% raw SMS) |
+| `model_transfer.py` | `export_model_bundle`, `install_model_bundle`; CLI `export` / `install` | Đóng gói `model.joblib` cùng manifest SHA-256; xác minh kích thước/hash và thay file đích nguyên tử trên máy offline |
+
+### 3.4 Chuyển model và image tới máy không có Internet
+
+Luồng TAR đã được thay bằng Docker Registry HTTP và HTTP file server trong LAN. `scripts/start_lan_registry.sh` khởi chạy registry trên cổng `1111` và lưu dữ liệu trong named volume. `scripts/export_offline_deployment.sh` yêu cầu `REGISTRY_HOST`, build/push API cho các nền tảng mặc định `linux/amd64,linux/arm64`, mirror Prometheus/Grafana theo từng nền tảng rồi tạo manifest đa kiến trúc; đồng thời xuất `deployment-assets.tar.gz` chỉ gồm model ZIP và cấu hình. `scripts/serve_lan_deployment.sh` phục vụ gói assets và installer trên cổng `2222`. B tải installer bằng `curl`; installer tự tải và giải nén model/config, pull ba image từ registry, xác minh/cài model, rồi khởi chạy API/Prometheus/Grafana. Máy B cần LAN tới A, Docker Engine + Compose v2, curl và cấu hình Docker cho phép HTTP registry. Grafana tắt plugin preinstall và kiểm tra cập nhật qua mạng.
+
+HTTP không mã hóa lưu lượng; cấu hình mẫu chỉ phù hợp với LAN được tin cậy và không có xác thực registry. Docker daemon trên máy registry, máy build và máy deploy cần khai báo registry trong `insecure-registries`; BuildKit builder được cấu hình riêng trong script. Luồng đã được cập nhật trong mã và tài liệu, nhưng build/push qua registry HTTP và lựa chọn image đa kiến trúc chưa được kiểm chứng trên registry/máy thứ hai.
+
+Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoài ý muốn trong lúc chuyển; nó không xác thực danh tính người tạo bundle. Gói model cần được lấy từ nguồn tin cậy và chuyển theo quy trình nội bộ đã được duyệt. Docker image cùng các Python dependencies phải được chuẩn bị sẵn trên máy offline.
 
 ---
 
@@ -194,6 +209,7 @@ flowchart LR
 | **Docker Build & 7 Endpoint** | `docker compose config -q`, `docker build`, container live (`sms-spam-v2` trên `:8001/:19091/:3001` song song v1 `:8000/:19090/:3000`) | **PASS** | 6 container v1 & v2 chạy song song không xung đột; v2 auto-drift tự chuyển `drift_detected=True` (`trigger=request_count`, `drift_share=1.0`, `n_current=55`), Prometheus v2 target `UP`, Grafana `:3001` `ok`, v1 giữ nguyên `drift_detected=False`; **0% raw SMS trong log** |
 | **Drift Detection 3 lớp** | `run_drift_check()` trên Test thường vs Smishing Surge | **PASS** | Test thường: `drift_detected=False` (`p=0,999`); Surge: `drift_detected=True` (5/5 feature, Chi2 `p<0,0001`) |
 | **Conda & `dvc repro` & Grafana UI** | `conda env create`, `dvc repro`, mở UI `:3000` | **UNTESTED** | Host chưa cài `conda`/`dvc`; chưa mở giao diện web Grafana trực tiếp |
+| **LAN installer preflight & readiness** | `bash -n` trên 4 script; `docker compose ... config -q`; kiểm tra hai máy | **PARTIAL** | Shell syntax và Compose config pass; installer nay kiểm tra registry trước khi pull và chỉ báo thành công sau khi API/Prometheus/Grafana trả health trong tối đa 90 giây. Push/pull thật và triển khai hai máy vẫn chưa chạy trên host LAN. |
 
 *(Tham chiếu lịch sử phiên bản 2 lớp `v0.1.0` trên UCI 5.574 mẫu: `logreg` đạt `F1 = 0.9437`, `Specificity = 0.9990`, `PR-AUC = 0.9797`, `Log Loss = 0.0530`, `CM = [[965, 1], [15, 134]]`.)*
 
@@ -223,4 +239,6 @@ flowchart LR
 | 2026-12-19 (19:10) | `81d223c` (`feat/cuong-env`) | **Đồng bộ toàn diện lên phân loại 3 lớp (`ham/spam/smishing`):** đa nguồn UCI + Mendeley (SHA-256) + `data/incoming/`, tiền xử lý 2 tầng `preprocess.py`, chia 3 tập `70/15/15` (0% overlap), chọn ngưỡng trên `val` (`0.60`), Promotion Gate đa tiêu chí, `POST /reload`, `dvc.yaml` 3 stage, **`Macro-F1 = 0.9647`**, **`Ham Specificity = 0.9959`**, **`Log Loss = 0.0975`**, **50/50 pytest & Docker 7 endpoint PASS**. |
 | 2026-12-19 (22:45) | `feat/cuong-env` | **Nâng cấp `final_reports/` đạt chuẩn báo cáo MLOps HUST & cập nhật `presentation_script.md`:** đo thực tế độ phủ mã `78,1%` (`sys.monitoring`, `api.py 98,4%`, `preprocess.py 96,5%`, `evaluate.py 95,0%`), bổ sung công thức + bảng 5 đặc trưng KS-Test/Chi-square, mục 5 Sự cố Vận hành Thật, đánh giá Google Cloud MLOps Maturity (~Level 1.8), Runbook, tài liệu tham khảo (Sculley 2015, Google Cloud 2023) và Phụ lục checklist file demo. |
 | 2026-12-20 (01:25) | `feat/cuong-env` | **Sửa URL tải Mendeley cho CI & chuẩn hóa `README.md`:** chuyển URL tải `Dataset_10191.csv` trong `conf/config.yaml` & `src/spam_detection/data.py` sang URL S3 công khai chính thức của Mendeley (giữ nguyên xác thực SHA-256 `68f464b4...`) để tránh cổng web `data.mendeley.com` chặn IP GitHub Actions; đồng thời viết lại `README.md` theo bố cục 8 mục chuẩn HUST MLOps. |
-| 2026-12-25 (18:45) | `sms_v2` (từ `49d6a9f`) | **Xây dựng hệ thống Drift Tự Động Cập Nhật & Cô lập Hoàn Toàn Cụm Container `sms_v2`:** nâng cấp `drift.py` (ghi nguyên tử `os.replace`, `min_samples=30`, `drift_history.jsonl`, `trim_request_log`, CLI `--watch`), thêm `drift_monitor.py` (`AutoDriftMonitor` dual-trigger `every_n_requests=50` + `interval=60s` + cooldown + no-op skip), tích hợp vào `api.py` (9 endpoints gồm `POST /drift/check` & `GET /drift/history`, 10+ Prometheus drift gauges), tách riêng `monitoring_v2/` (Grafana 11 panel + `alerts.yml`, giữ nguyên `monitoring/` của v1), thêm hook `train.reload_api_url` & `retrain_watcher.py`, cô lập Docker Compose `name: sms-spam-v2` / 3 container `sms-spam-v2-{api,prometheus,grafana}` / image `sms-spam-api:v2` / port `8001`/`19091`/`3001` (tránh dải port loại trừ `9081-9180` của Windows); xác thực **57/57 pytest, ruff & `docker compose config` PASS**. |
+| 2026-12-24 | `feat/huy-offline-model-transfer` | Thêm CLI export/install model và luồng TAR full stack đã được smoke test trước đó. |
+| 2026-12-25 | `feat/huy-offline-model-transfer` | Đổi gói image sang Docker Registry HTTP trong LAN; thêm HTTP file server để B tự tải model/config/installer, Buildx publish/mirror đa kiến trúc; chuẩn hóa cổng `1111`/`2222`; report và README cập nhật. Chưa xác minh giao tiếp thật trên hai máy. |
+| 2026-12-25 (18:45) | `sms_v2` (`153d453`) | **Xây dựng hệ thống Drift Tự Động Cập Nhật & Cô lập Hoàn Toàn Cụm Container `sms_v2`:** nâng cấp `drift.py` (ghi nguyên tử `os.replace`, `min_samples=30`, `drift_history.jsonl`, `trim_request_log`, CLI `--watch`), thêm `drift_monitor.py` (`AutoDriftMonitor` dual-trigger `every_n_requests=50` + `interval=60s` + cooldown + no-op skip), tích hợp vào `api.py` (9 endpoints gồm `POST /drift/check` & `GET /drift/history`, 10+ Prometheus drift gauges), tách riêng `monitoring_v2/` (Grafana 11 panel + `alerts.yml`, giữ nguyên `monitoring/` của v1), thêm hook `train.reload_api_url` & `retrain_watcher.py`, cô lập Docker Compose `name: sms-spam-v2` / 3 container `sms-spam-v2-{api,prometheus,grafana}` / image `sms-spam-api:v2` / port `8001`/`19091`/`3001` (tránh dải port loại trừ `9081-9180` của Windows); xác thực **57/57 pytest, ruff & `docker compose config` PASS**. |
