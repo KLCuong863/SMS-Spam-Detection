@@ -40,10 +40,10 @@ Dự án được coi là thành công khi đạt được:
 | Phiên bản dữ liệu & pipeline | `dvc.yaml` (3 stage `download → preprocess → train`), xác thực SHA-256 (`data_manifest`) |
 | Cấu hình | Hydra (`hydra-core`), OmegaConf |
 | Theo dõi thí nghiệm & Registry | File-based Atomic Registry (`registry.py`, `promote.py`), `metrics_history.csv`, W&B (tùy chọn) |
-| Kiểm thử | `pytest` (`50` tests trong 7 file, `48` fast offline tests), `httpx` / FastAPI `TestClient`, độ phủ mã `78,1%` |
-| CI/CD | GitHub Actions 2 Job (`test` + Job Summary → `docker` 7 API smoke test) |
-| Đóng gói & phục vụ | Docker (`python:3.11-slim`), `docker compose`, FastAPI, Pydantic v2, `uvicorn` |
-| Giám sát & phát hiện drift | `scipy.stats` (`ks_2samp` + `chisquare` 3 lớp trên log ẩn danh), `prometheus-client`, Prometheus, Grafana |
+| Kiểm thử | `pytest` (`57` tests trong 9 file, `55` fast offline tests), `httpx` / FastAPI `TestClient` |
+| CI/CD | GitHub Actions 2 Job (`test` + Job Summary → `docker` 9 API smoke test trên cổng cô lập `:8001`) |
+| Đóng gói & phục vụ | Docker (`python:3.11-slim`, `sms-spam-api:v2`), `docker compose` (`name: sms-spam-v2`, `:8001/:9091/:3001`), FastAPI, Pydantic v2, `uvicorn` |
+| Giám sát & phát hiện drift tự động | `scipy.stats` (`ks_2samp` + `chisquare` 3 lớp), `AutoDriftMonitor` (dual-trigger + atomic write + history), `prometheus-client`, Prometheus, Grafana (11 panel + Alerting) |
 | Báo cáo & tài liệu | [final_reports/](final_reports/) (báo cáo cuối kỳ + 4 chuyên đề + 9 hình), [reports/](reports/), [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
@@ -112,11 +112,11 @@ Toàn bộ hệ thống chạy cục bộ thuần CPU bằng Python / Docker Des
   2. Job `docker` (`needs: test`): tải lại đúng artifact `model` từ Job 1 (**không train lại**), build image `python:3.11-slim` và chạy container kiểm thử sống (**smoke test**) đủ **7 endpoint** (`/health`, `/model`, `POST /reload`, `/metrics`, `/drift`, `/predict`, `/predict/batch`).
 - **Triển khai local (`docker-compose.yml`):** khởi chạy đồng thời 3 dịch vụ tự host.
 
-| Service | Công nghệ | Cổng | Vai trò |
+| Service | Công nghệ | Cổng (`sms_v2`) | Vai trò |
 |---|---|---:|---|
-| `api` | FastAPI + `uvicorn` (`python:3.11-slim`) | `8000` | Phục vụ 7 endpoint (Online, Batch, `POST /reload`, `/metrics`, `/drift`), mount `./models`, `./logs`, `./reports` |
-| `prometheus` | `prom/prometheus:v2.55.1` | `9090` | Scrape `http://api:8000/metrics` mỗi 15 giây theo `monitoring/prometheus.yml` |
-| `grafana` | `grafana/grafana:11.3.0` | `3000` | Tự động nạp datasource Prometheus và dashboard 5 panel `monitoring/grafana/dashboards/sms_spam.json` (`admin`/`admin`) |
+| `api` (`sms-spam-api:v2`) | FastAPI + `uvicorn` (`python:3.11-slim`) | `8001` (`API_PORT`) | Phục vụ 9 endpoint (Online, Batch, `POST /reload`, `/metrics`, `/drift`, `POST /drift/check`, `GET /drift/history`) + `AutoDriftMonitor` chạy nền |
+| `prometheus` | `prom/prometheus:v2.55.1` | `9091` (`PROMETHEUS_PORT`) | Scrape `http://api:8000/metrics` mỗi 15 giây theo `monitoring/prometheus.yml` |
+| `grafana` | `grafana/grafana:11.3.0` | `3001` (`GRAFANA_PORT`) | Tự động nạp datasource Prometheus, dashboard 11 panel `sms_spam.json` và cảnh báo `alerts.yml` (`admin`/`admin`) |
 
 **Cài đặt môi trường phát triển** (chạy từ thư mục gốc của repo):
 
@@ -161,26 +161,27 @@ curl -X POST http://localhost:8000/predict/batch \
 curl -X POST http://localhost:8000/reload   # nạp nóng models/model.joblib mới không cần restart
 ```
 
-**Chạy bằng `docker compose`** (lưu ý chạy `python -m spam_detection.train` trước để có `models/model.joblib`):
+**Chạy bằng `docker compose`** (nhánh `sms_v2` dùng project `sms-spam-v2`, image `sms-spam-api:v2` và cổng `8001`/`9091`/`3001` tách biệt hoàn toàn với container cũ; chạy `python -m spam_detection.train` trước để có `models/model.joblib`):
 
 ```bash
-docker compose up -d --build   # API :8000, Prometheus :9090, Grafana :3000
+docker compose up -d --build   # API :8001, Prometheus :9091, Grafana :3001
 docker compose ps
 docker compose down
 ```
 
 **Pipeline dữ liệu (`dvc.yaml`):** định nghĩa chuẩn **3 stage** phụ thuộc nhau: `download` (`data.py`) → `preprocess` (`preprocess.py`, sinh `data/processed/{train,val,test}.csv` và `reports/cleaning_report.json`) → `train` (`train.py`, sinh `models/model.joblib` và `reports/metrics.json`). Có thể chạy bằng `dvc repro` khi cài `dvc`.
 
-**Giám sát Drift 3 lớp & Rollback:** API chỉ ghi 5 đặc trưng số ẩn danh (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) và nhãn dự đoán vào `logs/requests.jsonl` (**0% raw SMS**). Lệnh `python -m spam_detection.drift` chạy kiểm định KS 2 mẫu và Chi-square 3 lớp so với `reports/reference_features.csv`, ghi `reports/drift_latest.json` (hiển thị tại `GET /drift` và gauge `sms_drift_detected`). Khi cần quay về phiên bản cũ:
+**Giám sát Drift 3 lớp Tự Động Cập Nhật & Rollback:** API chỉ ghi 5 đặc trưng số ẩn danh (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) và nhãn dự đoán (**0% raw SMS**). `AutoDriftMonitor` (`drift_monitor.py`) chạy nền trong `lifespan` tự động cập nhật `drift_latest.json` (ghi nguyên tử `os.replace`), `drift_history.jsonl`, các Prometheus gauges chi tiết và Grafana mỗi khi có thêm `50` mẫu dự đoán mới hoặc mỗi `60s` (với guardrail `min_samples=30`, `cooldown=10s`, no-op skip). Cũng hỗ trợ kích hoạt tức thì qua `POST /drift/check`, xem lịch sử `GET /drift/history`, chạy CLI watch (`python -m spam_detection.drift --watch`), và theo dõi dữ liệu gán nhãn mới trong `data/incoming/` bằng `python -m spam_detection.retrain_watcher --reload-url http://localhost:8001`:
 
 ```bash
-python -m spam_detection.drift
-curl http://localhost:8000/drift
+curl -X POST http://localhost:8001/drift/check
+curl http://localhost:8001/drift
+curl "http://localhost:8001/drift/history?limit=20"
 python -m spam_detection.promote --run-id <previous_run_id> --force
-curl -X POST http://localhost:8000/reload
+curl -X POST http://localhost:8001/reload
 ```
 
-**Trạng thái mã nguồn & Kiểm thử:** toàn bộ 9 module trong `src/spam_detection/` (`data`, `preprocess`, `model`, `evaluate`, `registry`, `promote`, `drift`, `train`, `api`) đã hoàn thiện và kiểm chứng qua **`50/50` tests PASSED** (`48` fast offline tests chạy trong `1,44s` bằng dữ liệu tổng hợp không cần tải tập thật), tổng độ phủ mã **`78,1%`** (`api.py` `98,4%`, `preprocess.py` `96,5%`, `evaluate.py` `95,0%`, `model.py` `92,0%`, `registry.py` `88,4%`, `drift.py` `82,8%`).
+**Trạng thái mã nguồn & Kiểm thử:** toàn bộ 11 module trong `src/spam_detection/` (`data`, `preprocess`, `model`, `evaluate`, `registry`, `promote`, `drift`, `drift_monitor`, `retrain_watcher`, `train`, `api`) đã hoàn thiện và kiểm chứng qua **`57/57` tests PASSED** (`55` fast offline tests).
 
 - Quy trình nhánh, Pull Request và quy ước commit: xem [CONTRIBUTING.md](CONTRIBUTING.md).
 - Bộ báo cáo cuối kỳ tổng hợp & 4 chuyên đề kỹ thuật: xem [final_reports/README.md](final_reports/README.md) và [final_reports/FINAL_REPORT.md](final_reports/FINAL_REPORT.md).
@@ -233,10 +234,12 @@ Chi tiết đặc tả 6 bước Stage Contract, Ma trận 10 Failure Modes, Dec
 │   ├── evaluate.py                # chỉ số 3 lớp, chọn ngưỡng trên Val, Learning Curve, xuất báo cáo Markdown
 │   ├── registry.py                # file-based Model Registry ghi nguyên tử (os.replace) & history.jsonl
 │   ├── promote.py                 # Promotion Gate đa tiêu chí (macro_f1 & min_ham_specificity) + rollback CLI
-│   ├── drift.py                   # kiểm định KS 2 mẫu (5 đặc trưng ẩn danh) + Chi-square 3 lớp
-│   ├── train.py                   # nhạc trưởng Hydra 9 bước nối toàn bộ luồng offline
-│   └── api.py                     # FastAPI 7 endpoint (/health, /model, /reload, /predict, /batch, /metrics, /drift)
-└── tests/                         # 50 bài kiểm thử tự động (7 file, 78,1% code coverage)
+│   ├── drift.py                   # kiểm định KS 2 mẫu + Chi-square 3 lớp, ghi nguyên tử, lịch sử & --watch
+│   ├── drift_monitor.py           # AutoDriftMonitor chạy nền (dual-trigger request_count/interval + guardrails)
+│   ├── retrain_watcher.py         # theo dõi data/incoming/ tự chạy train + Promotion Gate + POST /reload
+│   ├── train.py                   # nhạc trưởng Hydra nối toàn bộ luồng offline + hook auto-reload
+│   └── api.py                     # FastAPI 9 endpoint (/health, /model, /reload, /predict, /batch, /metrics, /drift, /drift/check, /drift/history)
+└── tests/                         # 57 bài kiểm thử tự động (9 file)
     ├── conftest.py
     ├── test_data.py
     ├── test_preprocess.py
@@ -244,6 +247,8 @@ Chi tiết đặc tả 6 bước Stage Contract, Ma trận 10 Failure Modes, Dec
     ├── test_train.py
     ├── test_registry_promote.py
     ├── test_drift.py
+    ├── test_drift_monitor.py
+    ├── test_retrain_watcher.py
     └── test_api.py
 ```
 

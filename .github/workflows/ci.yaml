@@ -72,25 +72,39 @@ jobs:
           name: model
           path: models/
 
+      - name: Download reports artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: reports
+          path: reports/
+
       - name: Build Docker image
-        run: docker build -t sms-spam-api .
+        run: docker build -t sms-spam-api:v2 .
 
       - name: Smoke test container
         run: |
-          docker run -d --name api -p 8000:8000 sms-spam-api
+          docker run -d --name api-v2 -p 8001:8000 \
+            -v "$PWD/reports:/app/reports" \
+            -e REFERENCE_FEATURES_PATH=/app/reports/reference_features.csv \
+            -e DRIFT_REPORT_PATH=/app/reports/drift_latest_v2.json \
+            -e DRIFT_HISTORY_PATH=/app/reports/drift_history_v2.jsonl \
+            sms-spam-api:v2
           for i in $(seq 1 20); do
-            curl -sf http://localhost:8000/health && break
+            curl -sf http://localhost:8001/health && break
             sleep 1
           done
-          curl -sf http://localhost:8000/health
-          curl -sf http://localhost:8000/model
-          curl -sf -X POST http://localhost:8000/reload
-          curl -sf http://localhost:8000/metrics | grep -q "sms_model_info"
-          curl -sf http://localhost:8000/drift
-          curl -sf -X POST http://localhost:8000/predict \
+          curl -sf http://localhost:8001/health
+          curl -sf http://localhost:8001/model
+          curl -sf -X POST http://localhost:8001/reload
+          curl -sf http://localhost:8001/metrics | grep -q "sms_model_info"
+          curl -sf http://localhost:8001/metrics | grep -q "sms_feature_drift_detected"
+          curl -sf http://localhost:8001/drift
+          curl -sf -X POST http://localhost:8001/drift/check
+          curl -sf "http://localhost:8001/drift/history?limit=10"
+          curl -sf -X POST http://localhost:8001/predict \
             -H "Content-Type: application/json" \
             -d '{"text": "URGENT! Verify your bank account now at http://bit.ly/verify"}'
-          curl -sf -X POST http://localhost:8000/predict/batch \
+          curl -sf -X POST http://localhost:8001/predict/batch \
             -H "Content-Type: application/json" \
             -d '{"texts": ["WINNER!! Claim your free prize now", "See you at lunch"]}'
-          docker rm -f api
+          docker rm -f api-v2

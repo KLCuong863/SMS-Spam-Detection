@@ -12,8 +12,10 @@ import csv
 import json
 import logging
 import os
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import hydra
 import joblib
@@ -41,6 +43,20 @@ logger = logging.getLogger(__name__)
 
 def _abs(path: str) -> Path:
     return Path(hydra.utils.to_absolute_path(path))
+
+
+def _notify_api_reload(reload_api_url: str, timeout: float = 5.0) -> dict[str, Any]:
+    """Notify a running FastAPI service to hot-reload the promoted model artifact."""
+    endpoint = f"{reload_api_url.rstrip('/')}/reload"
+    req = urllib.request.Request(endpoint, data=b"", method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            body = json.loads(resp.read().decode("utf-8"))
+            logger.info("Triggered API hot-reload at %s -> %s", endpoint, body.get("status"))
+            return {"triggered": True, "endpoint": endpoint, "ok": True, "response": body}
+    except Exception as exc:
+        logger.warning("API hot-reload at %s failed (non-fatal): %s", endpoint, exc)
+        return {"triggered": True, "endpoint": endpoint, "ok": False, "error": str(exc)}
 
 
 def _init_wandb(cfg: DictConfig):
@@ -280,6 +296,11 @@ def run(cfg: DictConfig) -> dict:
         promotion["reason"],
     )
 
+    reload_url = cfg.train.get("reload_api_url") or os.environ.get("RELOAD_API_URL")
+    reload_info: dict[str, Any] | None = None
+    if promotion["promoted"] and reload_url:
+        reload_info = _notify_api_reload(str(reload_url))
+
     summary = {
         "timestamp": timestamp,
         "run_id": run_id,
@@ -298,6 +319,7 @@ def run(cfg: DictConfig) -> dict:
         "threshold_sweep": sweep_rows,
         "learning_curve": lc_rows,
         "promotion": promotion,
+        "reload": reload_info,
     }
     (reports_dir / "metrics.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"

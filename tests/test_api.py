@@ -28,6 +28,7 @@ def client(trained_pipeline, cfg, tmp_path, monkeypatch):
     monkeypatch.setenv("MODEL_PATH", str(model_path))
     monkeypatch.setenv("REQUEST_LOG_PATH", str(log_path))
     monkeypatch.setenv("DRIFT_REPORT_PATH", str(drift_path))
+    monkeypatch.setenv("DRIFT_AUTO_ENABLED", "false")
     with TestClient(app) as test_client:
         test_client.model_path = model_path  # type: ignore[attr-defined]
         test_client.log_path = log_path  # type: ignore[attr-defined]
@@ -90,6 +91,13 @@ def test_drift_endpoint_without_and_with_report(client):
     resp2 = client.get("/drift")
     assert resp2.status_code == 200
     assert resp2.json()["drift_detected"] is True
+
+
+def test_corrupt_drift_report_does_not_break_metrics_or_drift(client):
+    client.drift_path.write_text("{broken-json", encoding="utf-8")
+    assert client.get("/drift").status_code == 200
+    assert client.get("/drift").json()["status"] == "no_report"
+    assert client.get("/metrics").status_code == 200
 
 
 @pytest.mark.parametrize(
