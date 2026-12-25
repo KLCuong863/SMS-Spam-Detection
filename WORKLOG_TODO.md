@@ -37,8 +37,8 @@ File này lưu **các công việc cần làm tiếp theo** và **quy tắc bắ
 - [x] **Nâng cấp API (`latency_ms`, `POST /predict/batch`), thêm `.env.example`, loại `prj tham khao/` khỏi `.gitignore`/`.dockerignore`.**
 - [x] **Thêm luồng chuyển model tới máy offline:** `model_transfer.py` xuất ZIP với manifest SHA-256 và cài model bằng kiểm tra hash + `os.replace`; hỗ trợ vận chuyển ZIP qua LAN nội bộ hoặc thiết bị lưu trữ được duyệt.
 - [x] **Thêm gói triển khai full stack offline dạng TAR:** (luồng trước) script build/pull rồi gom API, Prometheus/Grafana vào TAR; script offline `docker load`, cài model và chạy Compose.
-- [x] **Thêm Docker Registry HTTP và HTTP file server trong LAN:** registry giữ Docker images; file server cung cấp installer cùng gói model/config; B tải chúng tự động. Chưa xác minh push/pull thật.
-- [ ] **Kiểm chứng triển khai qua LAN Registry:** cấu hình Docker insecure registry trên host/build/deploy, chạy export và install, kiểm tra API/Prometheus/Grafana trên máy B ARM64 và/hoặc AMD64.
+- [x] **Thêm Docker Registry HTTP và HTTP file server trong LAN:** registry giữ Docker images trên cổng `1111`; file server cung cấp installer cùng gói model/config trên cổng `2222`; B tải chúng tự động. Script tái tạo registry container cũ khi port mapping khác nhưng giữ volume image. Export cố định phát hành `linux/amd64` + `linux/arm64`; installer kiểm tra registry trước khi pull và chỉ báo thành công sau khi cả ba health endpoint phản hồi.
+- [ ] **Kiểm chứng triển khai qua LAN Registry:** cú pháp shell và Compose config đã pass; còn cần cấu hình Docker insecure registry trên host/build/deploy, chạy export/install qua LAN thật và kiểm tra API/Prometheus/Grafana trên máy B.
 - [x] **Đồng bộ `README.md`, `works/nguyentacchung.md` và `reports/project_report.md`** (8 metric, sơ đồ Mermaid tô màu, 27 tests).
 - [x] **Kiểm chứng lại Docker build + 6/6 API smoke test (`/health`, `/predict`, `/predict/batch`, `422`, log sạch, train trong container).**
 - [ ] **Mở Pull Request từ `feat/cuong-env` → `main` trên GitHub:**

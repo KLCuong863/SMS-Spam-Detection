@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 package_dir="${1:-$repo_root/dist/lan-deployment}"
-port="${LAN_FILE_PORT:-8080}"
+port="${LAN_FILE_PORT:-2222}"
 
 if [[ ! -f "$package_dir/install.sh" || ! -f "$package_dir/deployment-assets.tar.gz" ]]; then
   echo "Missing install.sh or deployment-assets.tar.gz in $package_dir. Run export_offline_deployment.sh first." >&2

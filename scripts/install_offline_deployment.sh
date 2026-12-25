@@ -2,16 +2,17 @@
 set -euo pipefail
 
 source_url="${1:-}"
+if ! command -v curl >/dev/null 2>&1; then
+  echo "curl is required on the deployment machine." >&2
+  exit 1
+fi
+
 if [[ -n "$source_url" ]]; then
   source_url="${source_url%/}"
   bundle_dir="${DEPLOYMENT_DIR:-$PWD/sms-lan-deployment}"
   mkdir -p "$bundle_dir"
   archive_path="$(mktemp)"
   trap 'rm -f "$archive_path"' EXIT
-  if ! command -v curl >/dev/null 2>&1; then
-    echo "curl is required to fetch deployment files from the LAN server." >&2
-    exit 1
-  fi
   echo "Downloading model and deployment configuration from $source_url"
   curl --fail --silent --show-error --location \
     "$source_url/deployment-assets.tar.gz" -o "$archive_path"
@@ -43,6 +44,13 @@ if [[ -z "$registry_host" ]]; then
   echo "REGISTRY_HOST is missing from $bundle_dir/.env." >&2
   exit 1
 fi
+if [[ "$registry_host" == *://* || "$registry_host" == */* || ! "$registry_host" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+  echo "REGISTRY_HOST must be a host name or IPv4 address, optionally followed by :port, without a URL scheme or path." >&2
+  exit 1
+fi
+
+echo "Checking HTTP registry $registry_host"
+curl --fail --silent --show-error --max-time 5 "http://$registry_host/v2/" -o /dev/null
 
 echo "Pulling API, Prometheus, and Grafana images from HTTP registry $registry_host"
 docker compose --project-directory "$bundle_dir" -f "$compose_file" pull
@@ -59,6 +67,29 @@ docker compose --project-directory "$bundle_dir" -f "$compose_file" run \
 echo "Starting API, Prometheus, and Grafana without another registry request"
 docker compose --project-directory "$bundle_dir" -f "$compose_file" up -d --pull never
 docker compose --project-directory "$bundle_dir" -f "$compose_file" ps
+
+wait_for_http() {
+  local label="$1"
+  local url="$2"
+  local attempt
+
+  for attempt in $(seq 1 45); do
+    if curl --fail --silent --show-error --max-time 3 "$url" -o /dev/null 2>/dev/null; then
+      echo "$label is ready: $url"
+      return 0
+    fi
+    sleep 2
+  done
+
+  echo "$label did not become ready within 90 seconds: $url" >&2
+  docker compose --project-directory "$bundle_dir" -f "$compose_file" ps >&2
+  docker compose --project-directory "$bundle_dir" -f "$compose_file" logs --tail 40 >&2
+  return 1
+}
+
+wait_for_http "API" "http://localhost:8000/health"
+wait_for_http "Prometheus" "http://localhost:9090/-/ready"
+wait_for_http "Grafana" "http://localhost:3000/api/health"
 
 echo "API:        http://localhost:8000"
 echo "Prometheus: http://localhost:9090"

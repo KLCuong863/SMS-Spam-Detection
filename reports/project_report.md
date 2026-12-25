@@ -3,9 +3,9 @@
 > **Tài liệu sống (Living Report):** Báo cáo này tổng hợp toàn bộ kiến trúc, pipeline MLOps, công nghệ, dữ liệu đa nguồn, tiền xử lý 2 tầng, mô hình 3 lớp, kết quả thực nghiệm, kiểm thử và nhận xét kỹ thuật của dự án.
 > **Quy tắc bảo trì:** Mọi thay đổi về source code, cấu hình (`conf/config.yaml`), bộ test, CI/Docker hoặc mỗi lần chạy lại huấn luyện (`python -m spam_detection.train`) đều **phải cập nhật lại báo cáo này** theo hướng dẫn trong [WORKLOG_TODO.md](../WORKLOG_TODO.md).
 
-- **Cập nhật lần cuối:** 2026-12-24
+- **Cập nhật lần cuối:** 2026-12-25
 - **Phạm vi hệ thống:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí & `POST /reload`
-- **Nhánh đối chiếu:** `feat/huy-offline-model-transfer` — upstream tại `06f2efe`; còn thay đổi cục bộ chưa commit ở README, offline Compose và change log.
+- **Nhánh đối chiếu:** `feat/huy-offline-model-transfer`; các thay đổi cục bộ chưa commit đang cập nhật README, tài liệu LAN, scripts triển khai, Compose và change log.
 - **Repository:** https://github.com/KLCuong863/SMS-Spam-Detection
 
 ---
@@ -97,7 +97,7 @@ flowchart LR
 
 ### 3.4 Chuyển model và image tới máy không có Internet
 
-Luồng TAR đã được thay bằng Docker Registry HTTP và HTTP file server trong LAN. `scripts/start_lan_registry.sh` khởi chạy registry trên cổng `5000` và lưu dữ liệu trong named volume. `scripts/export_offline_deployment.sh` yêu cầu `REGISTRY_HOST`, build/push API cho các nền tảng mặc định `linux/amd64,linux/arm64`, mirror Prometheus/Grafana theo từng nền tảng rồi tạo manifest đa kiến trúc; đồng thời xuất `deployment-assets.tar.gz` chỉ gồm model ZIP và cấu hình. `scripts/serve_lan_deployment.sh` phục vụ gói assets và installer trên cổng `8080`. B tải installer bằng `curl`; installer tự tải và giải nén model/config, pull ba image từ registry, xác minh/cài model, rồi khởi chạy API/Prometheus/Grafana. Máy B cần LAN tới A, Docker Engine + Compose v2, curl và cấu hình Docker cho phép HTTP registry. Grafana tắt plugin preinstall và kiểm tra cập nhật qua mạng.
+Luồng TAR đã được thay bằng Docker Registry HTTP và HTTP file server trong LAN. `scripts/start_lan_registry.sh` khởi chạy registry trên cổng `1111` và lưu dữ liệu trong named volume. `scripts/export_offline_deployment.sh` yêu cầu `REGISTRY_HOST`, build/push API cho các nền tảng mặc định `linux/amd64,linux/arm64`, mirror Prometheus/Grafana theo từng nền tảng rồi tạo manifest đa kiến trúc; đồng thời xuất `deployment-assets.tar.gz` chỉ gồm model ZIP và cấu hình. `scripts/serve_lan_deployment.sh` phục vụ gói assets và installer trên cổng `2222`. B tải installer bằng `curl`; installer tự tải và giải nén model/config, pull ba image từ registry, xác minh/cài model, rồi khởi chạy API/Prometheus/Grafana. Máy B cần LAN tới A, Docker Engine + Compose v2, curl và cấu hình Docker cho phép HTTP registry. Grafana tắt plugin preinstall và kiểm tra cập nhật qua mạng.
 
 HTTP không mã hóa lưu lượng; cấu hình mẫu chỉ phù hợp với LAN được tin cậy và không có xác thực registry. Docker daemon trên máy registry, máy build và máy deploy cần khai báo registry trong `insecure-registries`; BuildKit builder được cấu hình riêng trong script. Luồng đã được cập nhật trong mã và tài liệu, nhưng build/push qua registry HTTP và lựa chọn image đa kiến trúc chưa được kiểm chứng trên registry/máy thứ hai.
 
@@ -203,6 +203,7 @@ Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoà
 | **Docker Build & 7 Endpoint** | `docker compose config -q`, `docker build`, container live | **PASS** | Compose hợp lệ; container phục vụ chuẩn `/health`, `/model`, `POST /reload`, `/predict` (`ham` 0,9935 / `spam` 0,9957 / `smishing` 0,9993), `/predict/batch`, `/metrics` (5 series), `/drift`; **0% raw SMS trong log** |
 | **Drift Detection 3 lớp** | `run_drift_check()` trên Test thường vs Smishing Surge | **PASS** | Test thường: `drift_detected=False` (`p=0,999`); Surge: `drift_detected=True` (5/5 feature, Chi2 `p<0,0001`) |
 | **Conda & `dvc repro` & Grafana UI** | `conda env create`, `dvc repro`, mở UI `:3000` | **UNTESTED** | Host chưa cài `conda`/`dvc`; chưa mở giao diện web Grafana trực tiếp |
+| **LAN installer preflight & readiness** | `bash -n` trên 4 script; `docker compose ... config -q`; kiểm tra hai máy | **PARTIAL** | Shell syntax và Compose config pass; installer nay kiểm tra registry trước khi pull và chỉ báo thành công sau khi API/Prometheus/Grafana trả health trong tối đa 90 giây. Push/pull thật và triển khai hai máy vẫn chưa chạy trên host LAN. |
 
 *(Tham chiếu lịch sử phiên bản 2 lớp `v0.1.0` trên UCI 5.574 mẫu: `logreg` đạt `F1 = 0.9437`, `Specificity = 0.9990`, `PR-AUC = 0.9797`, `Log Loss = 0.0530`, `CM = [[965, 1], [15, 134]]`.)*
 
@@ -234,3 +235,5 @@ Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoà
 | 2026-12-20 (01:25) | `feat/cuong-env` | **Sửa URL tải Mendeley cho CI & chuẩn hóa `README.md`:** chuyển URL tải `Dataset_10191.csv` trong `conf/config.yaml` & `src/spam_detection/data.py` sang URL S3 công khai chính thức của Mendeley (giữ nguyên xác thực SHA-256 `68f464b4...`) để tránh cổng web `data.mendeley.com` chặn IP GitHub Actions; đồng thời viết lại `README.md` theo bố cục 8 mục chuẩn HUST MLOps. |
 | 2026-12-24 | `feat/huy-offline-model-transfer` | Thêm CLI export/install model và luồng TAR full stack đã được smoke test trước đó. |
 | 2026-12-25 | `feat/huy-offline-model-transfer` | Đổi gói image sang Docker Registry HTTP trong LAN; thêm HTTP file server để B tự tải model/config/installer, Buildx publish/mirror đa kiến trúc; report và README cập nhật. Chưa xác minh giao tiếp thật trên hai máy. |
+| 2026-12-25 | `feat/huy-offline-model-transfer` | Chuẩn hóa export đa kiến trúc `amd64` + `arm64`; installer kiểm tra registry trước khi pull, đợi health cả ba dịch vụ và in Compose logs khi timeout; hướng dẫn LAN cập nhật theo luồng chuẩn. Shell syntax, Compose config và `git diff --check` pass; kiểm thử LAN hai máy chưa thực hiện. |
+| 2026-12-25 | `feat/huy-offline-model-transfer` | Đổi cổng registry mặc định thành `1111` và cổng HTTP file server thành `2222`; registry script tự tạo lại container cũ có port mapping khác nhưng giữ volume; cập nhật lệnh/script/docs. |

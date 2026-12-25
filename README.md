@@ -171,17 +171,19 @@ docker compose down
 
 **Triển khai qua Docker Registry và HTTP file server trong LAN:** Docker images được lấy từ registry nội bộ qua LAN. Model ZIP và cấu hình được máy B tự tải từ HTTP file server trên máy A; không cần chép thư mục deployment sang B. Máy B không cần Internet, nhưng cần kết nối LAN tới A.
 
+Hướng dẫn từng bước cho người mới, gồm chuẩn bị Windows/WSL2, cấu hình registry HTTP, chạy máy A/B và kiểm tra API/Prometheus/Grafana: [docs/lan-deployment-guide.md](docs/lan-deployment-guide.md).
+
 ```bash
 # 1. Máy registry trong LAN (lần đầu): cần Docker và Internet để lấy registry:2
 bash scripts/start_lan_registry.sh
 # Lấy IP LAN của máy này, ví dụ 192.168.1.20
 
 # 2. Trên máy registry, máy build A và máy chạy B:
-# Cho phép Docker truy cập HTTP registry 192.168.1.20:5000 trong Docker Engine settings,
+# Cho phép Docker truy cập HTTP registry 192.168.1.20:1111 trong Docker Engine settings,
 # rồi restart Docker. Xem hướng dẫn ngay dưới đây.
 
 # 3. Máy build A: cần models/model.joblib, Docker Buildx, Internet và LAN tới registry
-REGISTRY_HOST=192.168.1.20:5000 \
+REGISTRY_HOST=192.168.1.20:1111 \
   bash scripts/export_offline_deployment.sh /path/to/sms-lan-deployment
 
 # 4. Máy A: mở HTTP file server để B tự lấy installer, model và cấu hình.
@@ -189,21 +191,21 @@ bash scripts/serve_lan_deployment.sh /path/to/sms-lan-deployment
 
 # 5. Máy B: cần Docker + Compose v2, curl và LAN tới A.
 # Thay IP ví dụ bằng IP LAN thật của A; chạy từ thư mục muốn lưu deployment.
-curl -fsS http://192.168.1.20:8080/install.sh -o /tmp/sms-lan-install.sh
-bash /tmp/sms-lan-install.sh http://192.168.1.20:8080
+curl -fsS http://192.168.1.20:2222/install.sh -o /tmp/sms-lan-install.sh
+bash /tmp/sms-lan-install.sh http://192.168.1.20:2222
 ```
 
 ### Cấu hình Docker để dùng registry HTTP
 
-Registry và file server HTTP không mã hóa lưu lượng, cũng không có đăng nhập trong cấu hình mẫu này. Chỉ dùng trong LAN tin cậy, không mở cổng `5000`/`8080` ra Internet; dừng file server sau khi B cài xong. **Mỗi máy chạy Docker cần khai báo đúng địa chỉ registry là insecure registry**; nếu không, Docker sẽ mặc định thử HTTPS và việc push/pull sẽ lỗi.
+Registry và file server HTTP không mã hóa lưu lượng, cũng không có đăng nhập trong cấu hình mẫu này. Chỉ dùng trong LAN tin cậy, không mở cổng `1111`/`2222` ra Internet; dừng file server sau khi B cài xong. **Mỗi máy chạy Docker cần khai báo đúng địa chỉ registry là insecure registry**; nếu không, Docker sẽ mặc định thử HTTPS và việc push/pull sẽ lỗi.
 
-- **Docker Desktop (Mac/Windows):** mở **Settings → Docker Engine**, thêm địa chỉ vào JSON, ví dụ `"insecure-registries": ["192.168.1.20:5000"]`, giữ nguyên các thiết lập JSON đang có, chọn **Apply & Restart**.
+- **Docker Desktop (Mac/Windows):** mở **Settings → Docker Engine**, thêm địa chỉ vào JSON, ví dụ `"insecure-registries": ["192.168.1.20:1111"]`, giữ nguyên các thiết lập JSON đang có, chọn **Apply & Restart**.
 - **Docker Engine trên Linux:** thêm cùng khóa `insecure-registries` vào `/etc/docker/daemon.json`, sau đó restart Docker Engine.
 - Máy registry, máy build A và máy triển khai B đều cần cài đặt này. Buildx builder của script cũng được cấu hình cho HTTP registry.
 
-`scripts/start_lan_registry.sh` khởi chạy registry trên cổng `5000`. Trên máy build A, `scripts/export_offline_deployment.sh` build/push API cho `linux/amd64` và `linux/arm64`, mirror Prometheus/Grafana cho hai kiến trúc và gom manifest đa kiến trúc trong registry. Có thể thay danh sách đích bằng biến `PLATFORMS`, ví dụ `PLATFORMS=linux/arm64`. Script cũng tạo `deployment-assets.tar.gz`, chỉ chứa model ZIP và cấu hình. `scripts/serve_lan_deployment.sh` phục vụ installer và gói này trên cổng `8080`; B tải chúng tự động rồi pull images qua cổng `5000`.
+`scripts/start_lan_registry.sh` khởi chạy registry trên cổng `1111`. Trên máy build A, `scripts/export_offline_deployment.sh` luôn build/push API cho `linux/amd64` và `linux/arm64`, mirror Prometheus/Grafana cho hai kiến trúc và gom manifest đa kiến trúc trong registry. Docker trên B tự chọn biến thể phù hợp. Script cũng tạo `deployment-assets.tar.gz`, chỉ chứa model ZIP và cấu hình. `scripts/serve_lan_deployment.sh` phục vụ installer và gói này trên cổng `2222`; B tải chúng tự động rồi pull images qua cổng `1111`.
 
-`install.sh` nhận URL HTTP file server, tải model/config vào thư mục `sms-lan-deployment` trên B, pull ba image từ registry, kiểm tra/cài model bằng SHA-256 và chạy API (`:8000`), Prometheus (`:9090`) cùng Grafana (`:3000`). Grafana tắt plugin preinstall và kiểm tra cập nhật qua mạng. Mở firewall cho TCP `5000` (registry) và `8080` (file server) từ LAN. Cấu hình manifest đa kiến trúc dựa trên Docker Buildx; việc build/push thực tế cần xác nhận với Docker daemon và registry LAN cụ thể.
+`install.sh` nhận URL HTTP file server, tải model/config vào thư mục `sms-lan-deployment` trên B, pull ba image từ registry, kiểm tra/cài model bằng SHA-256 và chạy API (`:8000`), Prometheus (`:9090`) cùng Grafana (`:3000`). Grafana tắt plugin preinstall và kiểm tra cập nhật qua mạng. Mở firewall cho TCP `1111` (registry) và `2222` (file server) từ LAN. Cấu hình manifest đa kiến trúc dựa trên Docker Buildx; việc build/push thực tế cần xác nhận với Docker daemon và registry LAN cụ thể.
 
 Khi chỉ cập nhật model, có thể chuyển ZIP model mới và cài lại vào `models/model.joblib`, sau đó gọi `POST /reload`; không cần chuyển lại image nếu code/dependencies không đổi.
 

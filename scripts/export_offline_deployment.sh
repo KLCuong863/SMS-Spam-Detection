@@ -4,10 +4,10 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${1:-$repo_root/dist/lan-deployment}"
 registry_host="${REGISTRY_HOST:-}"
-platforms="${PLATFORMS:-linux/amd64,linux/arm64}"
+platforms="linux/amd64,linux/arm64"
 
 if [[ -z "$registry_host" ]]; then
-  echo "Set REGISTRY_HOST to the LAN registry host and port, for example 192.168.1.20:5000." >&2
+  echo "Set REGISTRY_HOST to the LAN registry host and port, for example 192.168.1.20:1111." >&2
   exit 1
 fi
 if [[ "$registry_host" == *://* || "$registry_host" == */* ]]; then
