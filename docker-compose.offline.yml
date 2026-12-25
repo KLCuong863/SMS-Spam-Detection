@@ -1,11 +1,14 @@
+name: sms-spam-offline
+
 services:
   api:
     image: ${REGISTRY_HOST:?Set REGISTRY_HOST in .env}/sms-spam-api:latest
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     environment:
       MODEL_PATH: /app/models/model.joblib
-      REQUEST_LOG_PATH: /app/logs/requests.jsonl
+      REQUEST_LOG_PATH: ""
+      DRIFT_AUTO_ENABLED: "false"
       DRIFT_REPORT_PATH: /app/reports/drift_latest.json
     volumes:
       - ./models:/app/models
@@ -16,7 +19,7 @@ services:
   prometheus:
     image: ${REGISTRY_HOST:?Set REGISTRY_HOST in .env}/sms-prometheus:v2.55.1
     ports:
-      - "9090:9090"
+      - "${PROMETHEUS_PORT:-19090}:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     depends_on:
@@ -26,7 +29,7 @@ services:
   grafana:
     image: ${REGISTRY_HOST:?Set REGISTRY_HOST in .env}/sms-grafana:11.3.0
     ports:
-      - "3000:3000"
+      - "${GRAFANA_PORT:-3000}:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}

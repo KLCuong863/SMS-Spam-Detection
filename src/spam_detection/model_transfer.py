@@ -109,12 +109,26 @@ def _read_manifest(archive: zipfile.ZipFile) -> dict[str, Any]:
     return manifest
 
 
-def install_model_bundle(bundle_path: str | Path, destination: str | Path) -> Path:
+def install_model_bundle(
+    bundle_path: str | Path,
+    destination: str | Path,
+    *,
+    expected_sha256: str | None = None,
+) -> Path:
     """Verify a transferred bundle and atomically install its model file."""
     bundle = Path(bundle_path)
     target = Path(destination)
     if not bundle.is_file():
         raise FileNotFoundError(f"Model bundle not found: {bundle}")
+
+    if expected_sha256 is not None:
+        normalized_expected = expected_sha256.strip().lower()
+        if len(normalized_expected) != 64 or any(
+            char not in "0123456789abcdef" for char in normalized_expected
+        ):
+            raise ValueError("expected_sha256 must be a valid 64-character hex SHA-256 digest")
+    else:
+        normalized_expected = None
 
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
@@ -123,15 +137,23 @@ def install_model_bundle(bundle_path: str | Path, destination: str | Path) -> Pa
     try:
         with zipfile.ZipFile(bundle, "r") as archive:
             manifest = _read_manifest(archive)
+            if normalized_expected is not None and manifest["sha256"] != normalized_expected:
+                raise ValueError(
+                    "Bundle manifest SHA-256 does not match expected_sha256; "
+                    "destination was not changed"
+                )
             digest = hashlib.sha256()
             copied = 0
+            max_allowed = manifest["size_bytes"]
             with archive.open(MODEL_FILENAME) as source, temporary_model.open("wb") as output:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    copied += len(chunk)
+                    if copied > max_allowed:
+                        raise ValueError("Installed model size exceeds the bundle manifest")
                     output.write(chunk)
                     digest.update(chunk)
-                    copied += len(chunk)
 
-        if copied != manifest["size_bytes"]:
+        if copied != max_allowed:
             raise ValueError("Installed model size does not match the bundle manifest")
         if digest.hexdigest() != manifest["sha256"]:
             raise ValueError("Model SHA-256 verification failed; destination was not changed")
@@ -156,6 +178,11 @@ def main(argv: list[str] | None = None) -> int:
     install_parser = commands.add_parser("install", help="Verify and install a model ZIP")
     install_parser.add_argument("--bundle", required=True)
     install_parser.add_argument("--destination", default="models/model.joblib")
+    install_parser.add_argument(
+        "--expected-sha256",
+        default=None,
+        help="Optional out-of-band SHA-256 checksum to authenticate the bundle",
+    )
 
     args = parser.parse_args(argv)
     try:
@@ -163,7 +190,11 @@ def main(argv: list[str] | None = None) -> int:
             result = export_model_bundle(args.model, args.bundle)
             print(f"Model bundle created: {result}")
         else:
-            result = install_model_bundle(args.bundle, args.destination)
+            result = install_model_bundle(
+                args.bundle,
+                args.destination,
+                expected_sha256=args.expected_sha256,
+            )
             print(f"Model installed and verified: {result}")
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         parser.exit(2, f"error: {exc}\n")

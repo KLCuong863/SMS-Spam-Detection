@@ -4,9 +4,9 @@
 > **Quy tắc bảo trì:** Mọi thay đổi về source code, cấu hình (`conf/config.yaml`), bộ test, CI/Docker hoặc mỗi lần chạy lại huấn luyện (`python -m spam_detection.train`) đều **phải cập nhật lại báo cáo này** theo hướng dẫn trong [WORKLOG_TODO.md](../WORKLOG_TODO.md).
 
 <<<<<<< HEAD
-- **Cập nhật lần cuối:** 2026-12-25 (18:45 GMT+7)
-- **Phạm vi hệ thống:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí, **`AutoDriftMonitor` tự động cập nhật** & cô lập hoàn toàn cụm container `sms_v2` (`:8001/:19091/:3001`, `monitoring_v2/`)
-- **Nhánh đối chiếu:** `sms_v2` (rẽ từ `feat/cuong-env` @ `49d6a9f` = `origin/main`)
+- **Cập nhật lần cuối:** 2026-12-26 (01:55 GMT+7)
+- **Phạm vi hệ thống:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí, **`AutoDriftMonitor` tự động cập nhật**, **cô lập cụm container `sms_v2`** (`:8001/:19091/:3001`, `monitoring_v2/`), **triển khai Offline/LAN đã gia cố** (`model_transfer.py` + `docker-compose.offline.yml`) & **77 tests A→Z**
+- **Nhánh đối chiếu:** `sms_v2` (đã merge `feat/huy-offline-model-transfer` tại `ac011e2`)
 =======
 - **Cập nhật lần cuối:** 2026-12-25
 - **Phạm vi hệ thống:** Phân loại **3 lớp** (`ham` / `spam` / `smishing`), đa nguồn tự động, tiền xử lý 2 tầng, chia 3 tập `train/val/test`, Promotion Gate đa tiêu chí & `POST /reload`
@@ -58,7 +58,7 @@ flowchart LR
     PROMO -- "PASS (atomic os.replace)" --> ART[("registry/production.json<br/>models/model.joblib (461 KB)")]
     PROMO -- "REJECT (chặn hồi quy)" --> KEEP["Giữ bản production cũ"]
     ART -->|"lifespan + POST /reload"| API["[5] Serving Pipeline (api.py)<br/>/predict · /batch · /reload<br/>/model · /metrics · /drift"]
-    API --> MON["[6] Monitoring Stack<br/>Prometheus :9090 -> Grafana :3000"]
+    API --> MON["[6] Monitoring Stack<br/>Prometheus :19091 -> Grafana :3001 (v2)"]
     API --> DRIFT["[6] Drift 3 lớp (drift.py)<br/>KS 2 mẫu + Chi2 trên logs ẩn danh"]
     DRIFT -. "Warning -> thả data vào incoming/ -> Retrain" .-> SRC
     CI["[4] CI/CD (.github/workflows/ci.yaml)"] -.-> |"Job 1: test (50 tests + summary) -> Job 2: docker (7 API smoke)"| API
@@ -118,8 +118,8 @@ Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoà
 | **Ngôn ngữ & Môi trường** | Python / conda / venv | Python 3.11 (target: `environment.yaml`, Docker, CI); Python 3.12.2 (local `.venv`) | Cô lập môi trường chạy thuần CPU |
 | **Xử lý dữ liệu & ML** | `numpy`, `pandas`, `scipy`, `scikit-learn`, `joblib` | `1.26.4`, `2.2.3`, `1.14.1`, `1.5.2`, `1.4.2` | Đọc đa nguồn, `TextPreprocessor`, TF-IDF, huấn luyện 3 lớp, KS/Chi-square drift, lưu/nạp artifact |
 | **Quản lý cấu hình** | `hydra-core`, `omegaconf` | `1.3.2`, `2.3.0` | Tách toàn bộ tham số ra `conf/config.yaml`, hỗ trợ CLI override và snapshot trong `outputs/` |
-| **Phục vụ & Giám sát** | `fastapi`, `pydantic`, `uvicorn`, `prometheus-client` | `0.115.6`, `2.10.4`, `0.32.1`, `0.21.1` | REST API 7 endpoint (OpenAPI `/docs`), validation 422, `lifespan` + `POST /reload`, `/metrics` Prometheus + Grafana |
-| **Kiểm thử & Chất lượng code** | `pytest`, `httpx`, `ruff`, `pre-commit` | `8.3.4`, `0.28.1`, `0.8.4`, `4.0.1` | **50 unit, preprocess & API tests**, lint/format chuẩn PEP8 (line-length 100), 6 hook tự động trước commit |
+| **Phục vụ & Giám sát** | `fastapi`, `pydantic`, `uvicorn`, `prometheus-client` | `0.115.6`, `2.10.4`, `0.32.1`, `0.21.1` | REST API 9 endpoint (OpenAPI `/docs`), validation 422, `lifespan` + `POST /reload` + `AutoDriftMonitor`, `/metrics` (14+ series) Prometheus + Grafana 11 panel & Alerting |
+| **Kiểm thử & Chất lượng code** | `pytest`, `httpx`, `ruff`, `pre-commit` | `8.3.4`, `0.28.1`, `0.8.4`, `4.0.1` | **77 bài kiểm thử A→Z (11 file)**, lint/format chuẩn PEP8 (line-length 100), 6 hook tự động trước commit |
 | **Đóng gói, Pipeline & CI/CD** | Docker (`python:3.11-slim`), Docker Compose, `dvc.yaml`, GitHub Actions | Docker 28.3.0, Prometheus v2.55.1, Grafana 11.3.0 | Layer cache, `docker-compose.yml` (API+Prometheus+Grafana), `dvc.yaml` 3 stage, CI 2 job (`test` + Job Summary → `docker` 7 API smoke) |
 | **Theo dõi thực nghiệm** | File JSON/CSV/MD + Weights & Biases (tùy chọn) | `wandb==0.19.1` (optional) | Mặc định ghi `reports/`; bật `wandb.enabled=true` mà thiếu key sẽ cảnh báo và tiếp tục an toàn |
 
@@ -142,7 +142,7 @@ Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoà
   - **Test (15%):** **1.365 mẫu** (`734 ham` / `281 spam` / `350 smishing` — giữ kín hoàn toàn)
 
 ### 5.2 Dữ liệu kiểm thử tự động (`tests/`)
-- **`small_df` (`tests/conftest.py`):** 120 mẫu tổng hợp 3 lớp (`60 ham`, `30 spam`, `30 smishing`), giúp **48/50 test nhanh** chạy hoàn toàn offline trong **1,44 giây**.
+- **`small_df` (`tests/conftest.py`):** 120 mẫu tổng hợp 3 lớp (`60 ham`, `30 spam`, `30 smishing`), giúp **75/77 test nhanh** chạy hoàn toàn offline trong **~2,8 giây**.
 - **Test dữ liệu thật (`@pytest.mark.slow`):** `test_load_real_uci_data` (5.574 dòng) và `test_load_real_mendeley_data` (10.191 dòng, đủ 3 lớp) tự skip nếu chưa tải file.
 - **Test API & Preprocess cô lập:** dùng `tmp_path` + `monkeypatch` + `with TestClient(app)` kiểm thử đầy đủ `lifespan`, `POST /reload`, auto-ingest `data/incoming/`, và bảo mật log 0% raw SMS.
 
@@ -201,12 +201,12 @@ Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoà
 
 | Hạng mục kiểm chứng | Lệnh / Kịch bản | Trạng thái | Kết quả quan sát thực tế |
 |---|---|---|---|
-| **Lint & Pre-commit** | `ruff check .`, `ruff format --check .`, `pre-commit run --all-files` | **PASS** | 0 lỗi, 22 file đúng chuẩn, 6/6 hook pass |
-| **Bộ test tự động** | `pytest -v` | **PASS** | **57 passed** (2,35s), bao gồm test E2E `AutoDriftMonitor` (`test_drift_monitor.py`) & `retrain_watcher` (`test_retrain_watcher.py`) |
+| **Lint & Pre-commit** | `ruff check .`, `ruff format --check .`, `pre-commit run --all-files` | **PASS** | 0 lỗi, 25 file Python đúng chuẩn, 6/6 hook pass |
+| **Bộ test tự động A→Z** | `pytest -v` | **PASS** | **77 passed** (~3,1s), gồm `test_model_transfer.py` (15), `test_e2e_v2.py` (5), `test_drift_monitor.py` (2), `test_retrain_watcher.py` (2), `test_api.py` (22) |
 | **Chống rò rỉ 3 tập** | Kiểm tra `data/processed/{train,val,test}.csv` | **PASS** | `6.366 / 1.364 / 1.365` — **overlap = 0 / 0 / 0** |
 | **Serving Benchmark (`461,4 KB`)** | Online `/predict` vs Batch 10 vs Batch 50 | **PASS** | Online p50 **3,56 ms** (~242 tin/s); Batch 10 p50 **5,72 ms** (~1.553 tin/s); Batch 50 p50 **16,58 ms** (~2.655 tin/s, ~11×) |
 | **Promotion Gate đa tiêu chí** | Baseline vs giảm `macro_f1` vs tụt `ham_specificity` (`0.90 < 0.95`) | **PASS** | Baseline **PROMOTED**; cả 2 ứng viên kém đều **REJECTED** |
-| **Docker Build & 7 Endpoint** | `docker compose config -q`, `docker build`, container live (`sms-spam-v2` trên `:8001/:19091/:3001` song song v1 `:8000/:19090/:3000`) | **PASS** | 6 container v1 & v2 chạy song song không xung đột; v2 auto-drift tự chuyển `drift_detected=True` (`trigger=request_count`, `drift_share=1.0`, `n_current=55`), Prometheus v2 target `UP`, Grafana `:3001` `ok`, v1 giữ nguyên `drift_detected=False`; **0% raw SMS trong log** |
+| **Docker Build & 9 Endpoint (`v2` & `v1`)** | `docker compose config -q`, `docker build`, container live (`sms-spam-v2` trên `:8001/:19091/:3001` song song v1 `:8000/:19090/:3000`) | **PASS** | 6 container v1 & v2 chạy song song không xung đột; v2 auto-drift tự chuyển `drift_detected=True` (`trigger=request_count`, `drift_share=1.0`, `n_current=55`) và tự hồi phục `False` sau 575 tin thực tế, Prometheus v2 target `UP`, Grafana `:3001` `ok`, v1 giữ nguyên `drift_detected=False`; **0% raw SMS trong log** |
 | **Drift Detection 3 lớp** | `run_drift_check()` trên Test thường vs Smishing Surge | **PASS** | Test thường: `drift_detected=False` (`p=0,999`); Surge: `drift_detected=True` (5/5 feature, Chi2 `p<0,0001`) |
 | **Conda & `dvc repro` & Grafana UI** | `conda env create`, `dvc repro`, mở UI `:3000` | **UNTESTED** | Host chưa cài `conda`/`dvc`; chưa mở giao diện web Grafana trực tiếp |
 | **LAN installer preflight & readiness** | `bash -n` trên 4 script; `docker compose ... config -q`; kiểm tra hai máy | **PARTIAL** | Shell syntax và Compose config pass; installer nay kiểm tra registry trước khi pull và chỉ báo thành công sau khi API/Prometheus/Grafana trả health trong tối đa 90 giây. Push/pull thật và triển khai hai máy vẫn chưa chạy trên host LAN. |
@@ -224,7 +224,7 @@ Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoà
 
 ### 8.2 Hạn chế & Hướng mở rộng
 1. **Dữ liệu tăng cường & ngôn ngữ:** Dữ liệu vẫn là tiếng Anh và một phần mẫu Mendeley có dạng thay từ đồng nghĩa (near-duplicate); cần tiếp tục bổ sung SMS tiếng Việt/đa ngữ thực tế qua `data/incoming/`.
-2. **Cảnh báo chủ động & DVC lock:** Chưa bổ sung file provisioning `monitoring/grafana/provisioning/alerting/alerts.yml` (2 mức Vàng/Đỏ), chưa sinh `dvc.lock` (`dvc repro`) và chưa mở giao diện Grafana trực tiếp để quan sát live stream.
+2. **Cảnh báo chủ động & DVC lock:** Đã bổ sung cảnh báo Grafana `monitoring_v2/grafana/provisioning/alerting/alerts.yml` trên nhánh `sms_v2`; chưa sinh `dvc.lock` (`dvc repro`) và chưa test thực tế push/pull trên 2 máy LAN vật lý. Xem thêm tài liệu thiết kế Online → Offline Failover tại [docs/ONLINE_OFFLINE_FAILOVER_DESIGN.md](../docs/ONLINE_OFFLINE_FAILOVER_DESIGN.md) và kịch bản thuyết trình `v2` tại [reports/presentation_script_v2.md](presentation_script_v2.md).
 
 ---
 
@@ -242,3 +242,4 @@ Việc kiểm tra SHA-256 phát hiện file bị hỏng hoặc thay đổi ngoà
 | 2026-12-24 | `feat/huy-offline-model-transfer` | Thêm CLI export/install model và luồng TAR full stack đã được smoke test trước đó. |
 | 2026-12-25 | `feat/huy-offline-model-transfer` | Đổi gói image sang Docker Registry HTTP trong LAN; thêm HTTP file server để B tự tải model/config/installer, Buildx publish/mirror đa kiến trúc; chuẩn hóa cổng `1111`/`2222`; report và README cập nhật. Chưa xác minh giao tiếp thật trên hai máy. |
 | 2026-12-25 (18:45) | `sms_v2` (`153d453`) | **Xây dựng hệ thống Drift Tự Động Cập Nhật & Cô lập Hoàn Toàn Cụm Container `sms_v2`:** nâng cấp `drift.py` (ghi nguyên tử `os.replace`, `min_samples=30`, `drift_history.jsonl`, `trim_request_log`, CLI `--watch`), thêm `drift_monitor.py` (`AutoDriftMonitor` dual-trigger `every_n_requests=50` + `interval=60s` + cooldown + no-op skip), tích hợp vào `api.py` (9 endpoints gồm `POST /drift/check` & `GET /drift/history`, 10+ Prometheus drift gauges), tách riêng `monitoring_v2/` (Grafana 11 panel + `alerts.yml`, giữ nguyên `monitoring/` của v1), thêm hook `train.reload_api_url` & `retrain_watcher.py`, cô lập Docker Compose `name: sms-spam-v2` / 3 container `sms-spam-v2-{api,prometheus,grafana}` / image `sms-spam-api:v2` / port `8001`/`19091`/`3001` (tránh dải port loại trừ `9081-9180` của Windows); xác thực **57/57 pytest, ruff & `docker compose config` PASS**. |
+| 2026-12-26 (01:55) | `sms_v2` (sau `ac011e2`) | **Merge `feat/huy-offline-model-transfer` vào `sms_v2`, gia cố Offline, xây bộ test A→Z (77 tests) & sinh trọn bộ tài liệu `docs/`:** tắt auto-drift/log trên `docker-compose.offline.yml`, tham số hóa cổng (`PROMETHEUS_PORT=19090`), thêm `.gitattributes` LF cho `*.sh`, thêm `--expected-sha256` & chặn Zip Bomb giữa stream trong `model_transfer.py`, thêm `tests/test_model_transfer.py` (15) & `tests/test_e2e_v2.py` (5) đạt **77/77 pytest PASS**, sinh `docs/SYSTEM_ARCHITECTURE_V2.md`, `docs/CHANGELOG_V1_TO_V2.md`, `docs/lan-deployment-guide.md`, `docs/ONLINE_OFFLINE_FAILOVER_DESIGN.md`. |

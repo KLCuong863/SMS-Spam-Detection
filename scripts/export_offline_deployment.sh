@@ -102,9 +102,16 @@ cp "$repo_root/scripts/install_offline_deployment.sh" "$output_dir/install.sh"
 chmod +x "$output_dir/install.sh"
 cat >"$output_dir/.env" <<EOF
 REGISTRY_HOST=$registry_host
+API_PORT=${API_PORT:-8000}
+PROMETHEUS_PORT=${PROMETHEUS_PORT:-19090}
+GRAFANA_PORT=${GRAFANA_PORT:-3000}
 EOF
 tar -czf "$output_dir/deployment-assets.tar.gz" -C "$output_dir" \
   .env docker-compose.yml models/sms-model.zip monitoring
 
 echo "LAN deployment package ready at: $output_dir"
+if command -v sha256sum >/dev/null 2>&1; then
+  echo "Out-of-band SHA-256 verification checksums:"
+  (cd "$output_dir" && sha256sum install.sh deployment-assets.tar.gz models/sms-model.zip)
+fi
 echo "Start scripts/serve_lan_deployment.sh on this machine so the deployment machine can fetch install.sh and deployment-assets.tar.gz."

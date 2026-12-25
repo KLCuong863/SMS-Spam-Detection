@@ -39,8 +39,10 @@ jobs:
       - name: Run tests
         run: pytest -v
 
-      - name: Validate Docker Compose config
-        run: docker compose config -q
+      - name: Validate Docker Compose configs
+        run: |
+          docker compose config -q
+          REGISTRY_HOST=127.0.0.1:1111 docker compose -f docker-compose.offline.yml config -q
 
       - name: Train 3-class model
         run: python -m spam_detection.train

@@ -39,7 +39,13 @@ if [[ ! -f "$model_bundle" || ! -f "$compose_file" || ! -f "$bundle_dir/.env" ]]
   exit 1
 fi
 
-registry_host="$(sed -n 's/^REGISTRY_HOST=//p' "$bundle_dir/.env" | head -n 1)"
+registry_host="$(sed -n 's/^REGISTRY_HOST=//p' "$bundle_dir/.env" | head -n 1 | tr -d '\r')"
+api_port="${API_PORT:-$(sed -n 's/^API_PORT=//p' "$bundle_dir/.env" | head -n 1 | tr -d '\r')}"
+prometheus_port="${PROMETHEUS_PORT:-$(sed -n 's/^PROMETHEUS_PORT=//p' "$bundle_dir/.env" | head -n 1 | tr -d '\r')}"
+grafana_port="${GRAFANA_PORT:-$(sed -n 's/^GRAFANA_PORT=//p' "$bundle_dir/.env" | head -n 1 | tr -d '\r')}"
+api_port="${api_port:-8000}"
+prometheus_port="${prometheus_port:-19090}"
+grafana_port="${grafana_port:-3000}"
 if [[ -z "$registry_host" ]]; then
   echo "REGISTRY_HOST is missing from $bundle_dir/.env." >&2
   exit 1
@@ -87,10 +93,10 @@ wait_for_http() {
   return 1
 }
 
-wait_for_http "API" "http://localhost:8000/health"
-wait_for_http "Prometheus" "http://localhost:9090/-/ready"
-wait_for_http "Grafana" "http://localhost:3000/api/health"
+wait_for_http "API" "http://localhost:${api_port}/health"
+wait_for_http "Prometheus" "http://localhost:${prometheus_port}/-/ready"
+wait_for_http "Grafana" "http://localhost:${grafana_port}/api/health"
 
-echo "API:        http://localhost:8000"
-echo "Prometheus: http://localhost:9090"
-echo "Grafana:    http://localhost:3000"
+echo "API:        http://localhost:${api_port}"
+echo "Prometheus: http://localhost:${prometheus_port}"
+echo "Grafana:    http://localhost:${grafana_port}"
