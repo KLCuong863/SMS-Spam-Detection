@@ -2,28 +2,28 @@ apiVersion: 1
 
 groups:
   - orgId: 1
-    name: sms_drift_alerts
-    folder: MLOps
+    name: sms_drift_alerts_v2
+    folder: MLOps v2
     interval: 1m
     rules:
-      - uid: sms-drift-detected-alert
-        title: SMS Data or Label Drift Detected
+      - uid: sms-drift-detected-alert-v2
+        title: SMS v2 Data or Label Drift Detected
         condition: C
         for: 1m
         noDataState: OK
         execErrState: Alerting
         annotations:
-          summary: "SMS Spam/Smishing drift detected (sms_drift_detected == 1)"
-          description: "AutoDriftMonitor flagged KS feature drift or 3-class Chi-square label shift. Inspect GET /drift and consider adding labeled samples to data/incoming/."
+          summary: "SMS v2 Spam/Smishing drift detected (sms_drift_detected == 1)"
+          description: "AutoDriftMonitor flagged KS feature drift or 3-class Chi-square label shift on sms-spam-v2. Inspect GET /drift and consider adding labeled samples to data/incoming/."
         labels:
           severity: warning
-          service: sms-spam-api
+          service: sms-spam-v2-api
         data:
           - refId: A
             relativeTimeRange:
               from: 300
               to: 0
-            datasourceUid: prometheus
+            datasourceUid: prometheus_v2
             model:
               expr: sms_drift_detected
               instant: true

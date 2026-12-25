@@ -42,7 +42,7 @@ Dự án được coi là thành công khi đạt được:
 | Theo dõi thí nghiệm & Registry | File-based Atomic Registry (`registry.py`, `promote.py`), `metrics_history.csv`, W&B (tùy chọn) |
 | Kiểm thử | `pytest` (`57` tests trong 9 file, `55` fast offline tests), `httpx` / FastAPI `TestClient` |
 | CI/CD | GitHub Actions 2 Job (`test` + Job Summary → `docker` 9 API smoke test trên cổng cô lập `:8001`) |
-| Đóng gói & phục vụ | Docker (`python:3.11-slim`, `sms-spam-api:v2`), `docker compose` (`name: sms-spam-v2`, `:8001/:9091/:3001`), FastAPI, Pydantic v2, `uvicorn` |
+| Đóng gói & phục vụ | Docker (`python:3.11-slim`, `sms-spam-api:v2`), `docker compose` (`name: sms-spam-v2`, `:8001/:19091/:3001`), FastAPI, Pydantic v2, `uvicorn` |
 | Giám sát & phát hiện drift tự động | `scipy.stats` (`ks_2samp` + `chisquare` 3 lớp), `AutoDriftMonitor` (dual-trigger + atomic write + history), `prometheus-client`, Prometheus, Grafana (11 panel + Alerting) |
 | Báo cáo & tài liệu | [final_reports/](final_reports/) (báo cáo cuối kỳ + 4 chuyên đề + 9 hình), [reports/](reports/), [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -112,11 +112,11 @@ Toàn bộ hệ thống chạy cục bộ thuần CPU bằng Python / Docker Des
   2. Job `docker` (`needs: test`): tải lại đúng artifact `model` từ Job 1 (**không train lại**), build image `python:3.11-slim` và chạy container kiểm thử sống (**smoke test**) đủ **7 endpoint** (`/health`, `/model`, `POST /reload`, `/metrics`, `/drift`, `/predict`, `/predict/batch`).
 - **Triển khai local (`docker-compose.yml`):** khởi chạy đồng thời 3 dịch vụ tự host.
 
-| Service | Công nghệ | Cổng (`sms_v2`) | Vai trò |
+| Service | Container (`sms_v2`) | Cổng (`sms_v2`) | Vai trò |
 |---|---|---:|---|
-| `api` (`sms-spam-api:v2`) | FastAPI + `uvicorn` (`python:3.11-slim`) | `8001` (`API_PORT`) | Phục vụ 9 endpoint (Online, Batch, `POST /reload`, `/metrics`, `/drift`, `POST /drift/check`, `GET /drift/history`) + `AutoDriftMonitor` chạy nền |
-| `prometheus` | `prom/prometheus:v2.55.1` | `9091` (`PROMETHEUS_PORT`) | Scrape `http://api:8000/metrics` mỗi 15 giây theo `monitoring/prometheus.yml` |
-| `grafana` | `grafana/grafana:11.3.0` | `3001` (`GRAFANA_PORT`) | Tự động nạp datasource Prometheus, dashboard 11 panel `sms_spam.json` và cảnh báo `alerts.yml` (`admin`/`admin`) |
+| `api_v2` (`sms-spam-api:v2`) | `sms-spam-v2-api` | `8001` (`API_PORT`) | Phục vụ 9 endpoint + `AutoDriftMonitor` chạy nền (log/drift tách riêng `*_v2`) |
+| `prometheus_v2` | `sms-spam-v2-prometheus` | `19091` (`PROMETHEUS_PORT`) | Scrape `http://api_v2:8000/metrics` mỗi 15 giây theo `monitoring_v2/prometheus.yml` |
+| `grafana_v2` | `sms-spam-v2-grafana` | `3001` (`GRAFANA_PORT`) | Tự động nạp `Prometheus v2`, dashboard 11 panel `monitoring_v2/grafana/dashboards/sms_spam_v2.json` & `alerts.yml` (`admin`/`admin`) |
 
 **Cài đặt môi trường phát triển** (chạy từ thư mục gốc của repo):
 
@@ -161,10 +161,10 @@ curl -X POST http://localhost:8000/predict/batch \
 curl -X POST http://localhost:8000/reload   # nạp nóng models/model.joblib mới không cần restart
 ```
 
-**Chạy bằng `docker compose`** (nhánh `sms_v2` dùng project `sms-spam-v2`, image `sms-spam-api:v2` và cổng `8001`/`9091`/`3001` tách biệt hoàn toàn với container cũ; chạy `python -m spam_detection.train` trước để có `models/model.joblib`):
+**Chạy bằng `docker compose`** (nhánh `sms_v2` dùng project `sms-spam-v2`, 3 container tách biệt `sms-spam-v2-{api,prometheus,grafana}`, image `sms-spam-api:v2`, thư mục `monitoring_v2/` và cổng `8001`/`19091`/`3001` hoàn toàn độc lập với cụm v1 `8000`/`19090`/`3000`; chạy `python -m spam_detection.train` trước để có `models/model.joblib`):
 
 ```bash
-docker compose up -d --build   # API :8001, Prometheus :9091, Grafana :3001
+docker compose up -d --build   # API :8001, Prometheus :19091, Grafana :3001
 docker compose ps
 docker compose down
 ```

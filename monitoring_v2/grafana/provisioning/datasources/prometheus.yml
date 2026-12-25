@@ -1,0 +1,10 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus v2
+    uid: prometheus_v2
+    type: prometheus
+    access: proxy
+    url: http://prometheus_v2:9090
+    isDefault: true
+    editable: false

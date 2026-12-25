@@ -1,0 +1,149 @@
+{
+  "title": "SMS Spam Detection v2 - Auto-Drift Monitoring",
+  "uid": "sms-spam-mlops-v2",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Predictions / min by Label",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (label) (rate(sms_predictions_total[1m])) * 60",
+          "legendFormat": "{{label}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Inference Latency p95 (ms)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(sms_request_latency_seconds_bucket[5m]))) * 1000",
+          "legendFormat": "p95 {{endpoint}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Total Predictions",
+      "gridPos": { "x": 0, "y": 8, "w": 6, "h": 5 },
+      "targets": [
+        {
+          "expr": "sum(sms_predictions_total)",
+          "legendFormat": "Total"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Drift Status (0=OK, 1=DRIFT)",
+      "gridPos": { "x": 6, "y": 8, "w": 6, "h": 5 },
+      "targets": [
+        {
+          "expr": "sms_drift_detected",
+          "legendFormat": "Drift"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Threat Ratio (Spam + Smishing)",
+      "gridPos": { "x": 12, "y": 8, "w": 6, "h": 5 },
+      "targets": [
+        {
+          "expr": "sum(sms_predictions_total{label=~\"spam|smishing\"}) / clamp_min(sum(sms_predictions_total), 1)",
+          "legendFormat": "Threat share"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Feature Drift Share (%)",
+      "gridPos": { "x": 18, "y": 8, "w": 6, "h": 5 },
+      "targets": [
+        {
+          "expr": "sms_drift_share * 100",
+          "legendFormat": "Drift share %"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Feature Drift vs Label Shift (0/1)",
+      "gridPos": { "x": 0, "y": 13, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "expr": "sms_feature_drift_detected",
+          "legendFormat": "Feature Drift (KS)"
+        },
+        {
+          "expr": "sms_label_shift_detected",
+          "legendFormat": "Label Shift (Chi2)"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "KS Feature p-values (Drifted < 0.05)",
+      "gridPos": { "x": 12, "y": 13, "w": 12, "h": 7 },
+      "targets": [
+        {
+          "expr": "sms_drift_feature_pvalue",
+          "legendFormat": "{{feature}}"
+        },
+        {
+          "expr": "sms_label_shift_pvalue",
+          "legendFormat": "label_shift_chi2"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Drift Window Samples",
+      "gridPos": { "x": 0, "y": 20, "w": 8, "h": 4 },
+      "targets": [
+        {
+          "expr": "sms_drift_window_samples",
+          "legendFormat": "Window samples"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Auto Drift Checks (Total)",
+      "gridPos": { "x": 8, "y": 20, "w": 8, "h": 4 },
+      "targets": [
+        {
+          "expr": "sum(sms_drift_checks_total{status=~\"ok|insufficient_data\"})",
+          "legendFormat": "Checks"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Last Drift Check (Unix s)",
+      "gridPos": { "x": 16, "y": 20, "w": 8, "h": 4 },
+      "targets": [
+        {
+          "expr": "sms_drift_last_check_timestamp_seconds",
+          "legendFormat": "Last check"
+        }
+      ]
+    }
+  ]
+}
