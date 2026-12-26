@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: sms-spam-api-v2
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api_v2:8000"]

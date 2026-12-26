@@ -1,41 +1,61 @@
+name: sms-spam-v2
+
 services:
-  api:
+  api_v2:
+    container_name: sms-spam-v2-api
     build:
       context: .
       dockerfile: Dockerfile
-    image: sms-spam-api:latest
+    image: sms-spam-api:v2
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8001}:8000"
     environment:
       MODEL_PATH: /app/models/model.joblib
-      REQUEST_LOG_PATH: /app/logs/requests.jsonl
-      DRIFT_REPORT_PATH: /app/reports/drift_latest.json
+      REQUEST_LOG_PATH: /app/logs/requests_v2.jsonl
+      REFERENCE_FEATURES_PATH: /app/reports/reference_features.csv
+      DRIFT_REPORT_PATH: /app/reports/drift_latest_v2.json
+      DRIFT_HISTORY_PATH: /app/reports/drift_history_v2.jsonl
+      DRIFT_AUTO_ENABLED: "${DRIFT_AUTO_ENABLED:-true}"
+      DRIFT_INTERVAL_SECONDS: "${DRIFT_INTERVAL_SECONDS:-60}"
+      DRIFT_EVERY_N_REQUESTS: "${DRIFT_EVERY_N_REQUESTS:-50}"
+      DRIFT_MIN_SAMPLES: "${DRIFT_MIN_SAMPLES:-30}"
+      DRIFT_WINDOW: "${DRIFT_WINDOW:-500}"
+      DRIFT_COOLDOWN_SECONDS: "${DRIFT_COOLDOWN_SECONDS:-10}"
+      DRIFT_MAX_LOG_LINES: "${DRIFT_MAX_LOG_LINES:-10000}"
     volumes:
       - ./models:/app/models
       - ./logs:/app/logs
       - ./reports:/app/reports
     restart: unless-stopped
 
-  prometheus:
+  prometheus_v2:
+    container_name: sms-spam-v2-prometheus
     image: prom/prometheus:v2.55.1
     ports:
-      - "9090:9090"
+      - "${PROMETHEUS_PORT:-19091}:9090"
     volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring_v2/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_v2_data:/prometheus
     depends_on:
-      - api
+      - api_v2
     restart: unless-stopped
 
-  grafana:
+  grafana_v2:
+    container_name: sms-spam-v2-grafana
     image: grafana/grafana:11.3.0
     ports:
-      - "3000:3000"
+      - "${GRAFANA_PORT:-3001}:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
     volumes:
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./monitoring_v2/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring_v2/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_v2_data:/var/lib/grafana
     depends_on:
-      - prometheus
+      - prometheus_v2
     restart: unless-stopped
+
+volumes:
+  prometheus_v2_data:
+  grafana_v2_data:
