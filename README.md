@@ -14,7 +14,7 @@ Dự án xây dựng một **hệ thống phát hiện SMS Spam & Smishing 3 l�
 Dự án được coi là thành công khi đạt được:
 
 - **Tái lập (reproducible):** toàn bộ quá trình tải dữ liệu đa nguồn (kiểm tra SHA-256), làm sạch, chia 3 tập `train/val/test`, huấn luyện và đánh giá được tái tạo trên bất kỳ máy nào bằng vài lệnh (`data` → `preprocess` → `train` hoặc `dvc repro`) với kết quả nhất quán.
-- **Tự động hóa:** mọi thay đổi đi qua Pull Request; `pre-commit` kiểm tra cục bộ và GitHub Actions CI tự chạy lint, `77` bài kiểm thử `pytest` A→Z, huấn luyện, in bảng kết quả lên Job Summary, build Docker image từ đúng artifact đã train và smoke test `9` endpoint API.
+- **Tự động hóa:** mọi thay đổi đi qua Pull Request; `pre-commit` kiểm tra cục bộ và GitHub Actions CI tự chạy lint, `61` bài kiểm thử `pytest` A→Z, huấn luyện, in bảng kết quả lên Job Summary, build Docker image từ đúng artifact đã train và smoke test `9` endpoint API.
 - **Triển khai:** mô hình được phục vụ qua REST API (FastAPI) hỗ trợ Online (`/predict`), Batch (`/predict/batch`) và nạp nóng không cần khởi động lại container (`POST /reload`), đóng gói Docker và khởi chạy trọn bộ bằng `docker compose` trên máy local.
 - **Giám sát:** hệ thống ghi log hoàn toàn ẩn danh (**0% nội dung SMS gốc**), phát hiện được data drift (`KS 2 mẫu` trên 5 đặc trưng số) và label shift 3 lớp (`Chi-square`), đồng thời xuất system/model metrics lên dashboard Grafana qua Prometheus.
 - **Cập nhật khép kín có cổng kiểm soát:** khi thả dữ liệu mới vào `data/incoming/`, pipeline tự nạp, khử trùng, huấn luyện lại và đưa qua **Promotion Gate đa tiêu chí** (`macro_f1 >= prod` **và** `ham_specificity >= 0.95`) trước khi ghi nguyên tử (`os.replace`) lên production và gọi `POST /reload`.
@@ -40,7 +40,7 @@ Dự án được coi là thành công khi đạt được:
 | Phiên bản dữ liệu & pipeline | `dvc.yaml` (3 stage `download → preprocess → train`), xác thực SHA-256 (`data_manifest`) |
 | Cấu hình | Hydra (`hydra-core`), OmegaConf |
 | Theo dõi thí nghiệm & Registry | File-based Atomic Registry (`registry.py`, `promote.py`), `metrics_history.csv`, W&B (tùy chọn) |
-| Kiểm thử | `pytest` (`77` tests A→Z trong 11 file, `75` fast offline tests), `httpx` / FastAPI `TestClient` |
+| Kiểm thử | `pytest` (`61` tests A→Z trong 10 file, `59` fast offline tests), `httpx` / FastAPI `TestClient` |
 | CI/CD | GitHub Actions 2 Job (`test` + Job Summary → `docker` 9 API smoke test trên cổng cô lập `:8001`) |
 | Đóng gói & phục vụ | Docker (`python:3.11-slim`, `sms-spam-api:v2`), `docker compose` (`name: sms-spam-v2`, `:8001/:19091/:3001`), FastAPI, Pydantic v2, `uvicorn` |
 | Giám sát & phát hiện drift tự động | `scipy.stats` (`ks_2samp` + `chisquare` 3 lớp), `AutoDriftMonitor` (dual-trigger + atomic write + history), `prometheus-client`, Prometheus, Grafana (11 panel + Alerting) |
@@ -108,7 +108,7 @@ Toàn bộ hệ thống chạy cục bộ thuần CPU bằng Python / Docker Des
 
 - **Phát triển:** Python `3.11` (`environment.yaml`, `Dockerfile`, CI) / `.venv` với `requirements.txt` đã pin phiên bản; `pre-commit` chạy 6 hook (`ruff`, `ruff-format`, `check-yaml`, `check-added-large-files`, `trailing-whitespace`, `end-of-file-fixer`) trước mỗi commit; `pytest` chạy cục bộ và trên GitHub Actions.
 - **CI/CD (GitHub Actions):** workflow [ci.yaml](.github/workflows/ci.yaml) (`permissions: contents: read`) chạy tự động khi `push` hoặc mở Pull Request vào `main` với 2 job nối tiếp:
-  1. Job `test`: kiểm tra `ruff`, tải & tiền xử lý dữ liệu, chạy `pytest -v` (`77` tests A→Z), kiểm tra cả 2 cấu hình `docker compose config -q` (`v2` & `offline`), huấn luyện 3 lớp, đẩy [reports/evaluation_report.md](reports/evaluation_report.md) lên Job Summary và upload artifacts `reports` + `model`.
+  1. Job `test`: kiểm tra `ruff`, tải & tiền xử lý dữ liệu, chạy `pytest -v` (`61` tests A→Z), kiểm tra `docker compose config -q`, huấn luyện 3 lớp, đẩy [reports/evaluation_report.md](reports/evaluation_report.md) lên Job Summary và upload artifacts `reports` + `model`.
   2. Job `docker` (`needs: test`): tải lại đúng artifact `model` & `reports` từ Job 1 (**không train lại**), build image `sms-spam-api:v2` và chạy container kiểm thử sống (**smoke test**) đủ **9 endpoint** (`/health`, `/model`, `POST /reload`, `/metrics`, `/drift`, `POST /drift/check`, `GET /drift/history`, `/predict`, `/predict/batch`).
 - **Triển khai local (`docker-compose.yml`):** khởi chạy đồng thời 3 dịch vụ tự host.
 
@@ -138,7 +138,7 @@ python -m spam_detection.data        # tải UCI + Mendeley (xác thực SHA-256
 python -m spam_detection.preprocess  # làm sạch 2 tầng + chia 70/15/15 -> data/processed/
 python -m spam_detection.train       # huấn luyện 3 lớp, chọn ngưỡng Val, chạy Promotion Gate
 ruff check . && ruff format --check .
-pytest -v                            # chạy trọn 77 bài kiểm thử A->Z (hoặc: pytest -v -m "not slow")
+pytest -v                            # chạy trọn 61 bài kiểm thử A->Z (hoặc: pytest -v -m "not slow")
 uvicorn spam_detection.api:app --host 0.0.0.0 --port 8000   # Swagger UI tại http://localhost:8000/docs
 ```
 
@@ -169,46 +169,6 @@ docker compose ps
 docker compose down
 ```
 
-**Triển khai qua Docker Registry và HTTP file server trong LAN:** Docker images được lấy từ registry nội bộ qua LAN. Model ZIP và cấu hình được máy B tự tải từ HTTP file server trên máy A; không cần chép thư mục deployment sang B. Máy B không cần Internet, nhưng cần kết nối LAN tới A.
-
-Hướng dẫn từng bước cho người mới, gồm chuẩn bị Windows/WSL2, cấu hình registry HTTP, chạy máy A/B và kiểm tra API/Prometheus/Grafana: [docs/lan-deployment-guide.md](docs/lan-deployment-guide.md).
-
-```bash
-# 1. Máy registry trong LAN (lần đầu): cần Docker và Internet để lấy registry:2
-bash scripts/start_lan_registry.sh
-# Lấy IP LAN của máy này, ví dụ 192.168.1.20
-
-# 2. Trên máy registry, máy build A và máy chạy B:
-# Cho phép Docker truy cập HTTP registry 192.168.1.20:1111 trong Docker Engine settings,
-# rồi restart Docker. Xem hướng dẫn ngay dưới đây.
-
-# 3. Máy build A: cần models/model.joblib, Docker Buildx, Internet và LAN tới registry
-REGISTRY_HOST=192.168.1.20:1111 \
-  bash scripts/export_offline_deployment.sh /path/to/sms-lan-deployment
-
-# 4. Máy A: mở HTTP file server để B tự lấy installer, model và cấu hình.
-bash scripts/serve_lan_deployment.sh /path/to/sms-lan-deployment
-
-# 5. Máy B: cần Docker + Compose v2, curl và LAN tới A.
-# Thay IP ví dụ bằng IP LAN thật của A; chạy từ thư mục muốn lưu deployment.
-curl -fsS http://192.168.1.20:2222/install.sh -o /tmp/sms-lan-install.sh
-bash /tmp/sms-lan-install.sh http://192.168.1.20:2222
-```
-
-### Cấu hình Docker để dùng registry HTTP
-
-Registry và file server HTTP không mã hóa lưu lượng, cũng không có đăng nhập trong cấu hình mẫu này. Chỉ dùng trong LAN tin cậy, không mở cổng `1111`/`2222` ra Internet; dừng file server sau khi B cài xong. **Mỗi máy chạy Docker cần khai báo đúng địa chỉ registry là insecure registry**; nếu không, Docker sẽ mặc định thử HTTPS và việc push/pull sẽ lỗi.
-
-- **Docker Desktop (Mac/Windows):** mở **Settings → Docker Engine**, thêm địa chỉ vào JSON, ví dụ `"insecure-registries": ["192.168.1.20:1111"]`, giữ nguyên các thiết lập JSON đang có, chọn **Apply & Restart**.
-- **Docker Engine trên Linux:** thêm cùng khóa `insecure-registries` vào `/etc/docker/daemon.json`, sau đó restart Docker Engine.
-- Máy registry, máy build A và máy triển khai B đều cần cài đặt này. Buildx builder của script cũng được cấu hình cho HTTP registry.
-
-`scripts/start_lan_registry.sh` khởi chạy registry trên cổng `1111`. Trên máy build A, `scripts/export_offline_deployment.sh` luôn build/push API cho `linux/amd64` và `linux/arm64`, mirror Prometheus/Grafana cho hai kiến trúc và gom manifest đa kiến trúc trong registry. Docker trên B tự chọn biến thể phù hợp. Script cũng tạo `deployment-assets.tar.gz`, chỉ chứa model ZIP và cấu hình. `scripts/serve_lan_deployment.sh` phục vụ installer và gói này trên cổng `2222`; B tải chúng tự động rồi pull images qua cổng `1111`.
-
-`install.sh` nhận URL HTTP file server, tải model/config vào thư mục `sms-lan-deployment` trên B, pull ba image từ registry, kiểm tra/cài model bằng SHA-256 (có hỗ trợ `--expected-sha256` & chặn Zip Bomb) và chạy API (`:8000`, chế độ thuần dự đoán `DRIFT_AUTO_ENABLED=false`, `REQUEST_LOG_PATH=""`), Prometheus (`:19090`, tùy biến qua `PROMETHEUS_PORT`) cùng Grafana (`:3000`). Grafana tắt plugin preinstall và kiểm tra cập nhật qua mạng. Mở firewall cho TCP `1111` (registry) và `2222` (file server) từ LAN. Cấu hình manifest đa kiến trúc dựa trên Docker Buildx; việc build/push thực tế cần xác nhận với Docker daemon và registry LAN cụ thể.
-
-Khi chỉ cập nhật model, có thể chuyển ZIP model mới và cài lại vào `models/model.joblib`, sau đó gọi `POST /reload`; không cần chuyển lại image nếu code/dependencies không đổi.
-
 **Pipeline dữ liệu (`dvc.yaml`):** định nghĩa chuẩn **3 stage** phụ thuộc nhau: `download` (`data.py`) → `preprocess` (`preprocess.py`, sinh `data/processed/{train,val,test}.csv` và `reports/cleaning_report.json`) → `train` (`train.py`, sinh `models/model.joblib` và `reports/metrics.json`). Có thể chạy bằng `dvc repro` khi cài `dvc`.
 
 **Giám sát Drift 3 lớp Tự Động Cập Nhật & Rollback:** API chỉ ghi 5 đặc trưng số ẩn danh (`n_chars`, `n_words`, `digit_ratio`, `upper_ratio`, `has_url`) và nhãn dự đoán (**0% raw SMS**). `AutoDriftMonitor` (`drift_monitor.py`) chạy nền trong `lifespan` tự động cập nhật `drift_latest.json` (ghi nguyên tử `os.replace`), `drift_history.jsonl`, các Prometheus gauges chi tiết và Grafana mỗi khi có thêm `50` mẫu dự đoán mới hoặc mỗi `60s` (với guardrail `min_samples=30`, `cooldown=10s`, no-op skip). Cũng hỗ trợ kích hoạt tức thì qua `POST /drift/check`, xem lịch sử `GET /drift/history`, chạy CLI watch (`python -m spam_detection.drift --watch`), và theo dõi dữ liệu gán nhãn mới trong `data/incoming/` bằng `python -m spam_detection.retrain_watcher --reload-url http://localhost:8001`:
@@ -221,12 +181,10 @@ python -m spam_detection.promote --run-id <previous_run_id> --force
 curl -X POST http://localhost:8001/reload
 ```
 
-**Trạng thái mã nguồn & Kiểm thử:** toàn bộ 12 module trong `src/spam_detection/` (`data`, `preprocess`, `model`, `evaluate`, `registry`, `promote`, `drift`, `drift_monitor`, `retrain_watcher`, `model_transfer`, `train`, `api`) đã hoàn thiện và kiểm chứng qua **`77/77` tests PASSED** (`75` fast offline tests).
+**Trạng thái mã nguồn & Kiểm thử:** toàn bộ 11 module trong `src/spam_detection/` (`data`, `preprocess`, `model`, `evaluate`, `registry`, `promote`, `drift`, `drift_monitor`, `retrain_watcher`, `train`, `api`) đã hoàn thiện và kiểm chứng qua **`61/61` tests PASSED** (`59` fast offline tests).
 
 - Kiến trúc tổng thể & CI/CD `sms_v2`: xem [docs/SYSTEM_ARCHITECTURE_V2.md](docs/SYSTEM_ARCHITECTURE_V2.md).
 - So sánh cập nhật chi tiết từ `v1` lên `sms_v2`: xem [docs/CHANGELOG_V1_TO_V2.md](docs/CHANGELOG_V1_TO_V2.md).
-- Thiết kế & đánh giá 10 trường hợp Online → Offline Failover: xem [docs/ONLINE_OFFLINE_FAILOVER_DESIGN.md](docs/ONLINE_OFFLINE_FAILOVER_DESIGN.md).
-- Hướng dẫn triển khai LAN / Offline (`1111`/`2222`): xem [docs/lan-deployment-guide.md](docs/lan-deployment-guide.md).
 
 - Quy trình nhánh, Pull Request và quy ước commit: xem [CONTRIBUTING.md](CONTRIBUTING.md).
 - Bộ báo cáo cuối kỳ tổng hợp & 4 chuyên đề kỹ thuật: xem [final_reports/README.md](final_reports/README.md) và [final_reports/FINAL_REPORT.md](final_reports/FINAL_REPORT.md).
@@ -248,7 +206,7 @@ Chi tiết đặc tả 6 bước Stage Contract, Ma trận 10 Failure Modes, Dec
 ## 7. Cấu trúc thư mục
 
 ```text
-├── .github/workflows/ci.yaml      # CI 2 job: test (ruff, preprocess, 77 pytest, compose v2+offline, train, summary) -> docker (9 API smoke)
+├── .github/workflows/ci.yaml      # CI 2 job: test (ruff, preprocess, 61 pytest, compose, train, summary) -> docker (9 API smoke)
 ├── .pre-commit-config.yaml        # 6 git hooks (ruff, ruff-format, check-yaml, large-files, whitespace, eof)
 ├── .env.example                   # mẫu biến môi trường tùy chọn (MODEL_PATH, REQUEST_LOG_PATH, WANDB_API_KEY)
 ├── .gitignore / .dockerignore / .dvcignore
@@ -260,11 +218,10 @@ Chi tiết đặc tả 6 bước Stage Contract, Ma trận 10 Failure Modes, Dec
 │   ├── raw/                       # dữ liệu thô tải về (không commit)
 │   └── processed/                 # train.csv, val.csv, test.csv đã làm sạch (không commit)
 ├── demo/                          # bộ 30 mẫu unseen 3 lớp (demo_test.csv, demo_api_payloads.json)
-├── docs/                          # SYSTEM_ARCHITECTURE_V2.md, CHANGELOG_V1_TO_V2.md, ONLINE_OFFLINE_FAILOVER_DESIGN.md, lan-deployment-guide.md
+├── docs/                          # SYSTEM_ARCHITECTURE_V2.md, CHANGELOG_V1_TO_V2.md
 ├── dvc.yaml                       # đồ thị 3 stage DVC: download -> preprocess -> train
 ├── Dockerfile                     # image suy luận CPU python:3.11-slim
 ├── docker-compose.yml             # cụm v2 cô lập: API (:8001) + Prometheus (:19091) + Grafana (:3001)
-├── docker-compose.offline.yml     # cụm Offline/LAN chỉ dự đoán (DRIFT_AUTO_ENABLED=false, REQUEST_LOG_PATH="")
 ├── environment.yaml               # môi trường conda Python 3.11
 ├── requirements.txt               # dependency pin version
 ├── pyproject.toml                 # cấu hình package src-layout, ruff & pytest
@@ -285,10 +242,9 @@ Chi tiết đặc tả 6 bước Stage Contract, Ma trận 10 Failure Modes, Dec
 │   ├── drift.py                   # kiểm định KS 2 mẫu + Chi-square 3 lớp, ghi nguyên tử, lịch sử & --watch
 │   ├── drift_monitor.py           # AutoDriftMonitor chạy nền (dual-trigger request_count/interval + guardrails)
 │   ├── retrain_watcher.py         # theo dõi data/incoming/ tự chạy train + Promotion Gate + POST /reload
-│   ├── model_transfer.py          # đóng gói/cài sms-model.zip (SHA-256, --expected-sha256, Zip Bomb guard, os.replace)
 │   ├── train.py                   # nhạc trưởng Hydra nối toàn bộ luồng offline + hook auto-reload
 │   └── api.py                     # FastAPI 9 endpoint (/health, /model, /reload, /predict, /batch, /metrics, /drift, /drift/check, /drift/history)
-└── tests/                         # 77 bài kiểm thử A->Z tự động (11 file)
+└── tests/                         # 61 bài kiểm thử A->Z tự động (10 file)
     ├── conftest.py
     ├── test_data.py
     ├── test_preprocess.py
@@ -298,7 +254,6 @@ Chi tiết đặc tả 6 bước Stage Contract, Ma trận 10 Failure Modes, Dec
     ├── test_drift.py
     ├── test_drift_monitor.py
     ├── test_retrain_watcher.py
-    ├── test_model_transfer.py
     ├── test_e2e_v2.py
     └── test_api.py
 ```

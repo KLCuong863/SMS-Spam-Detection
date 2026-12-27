@@ -267,6 +267,12 @@ class AutoDriftMonitor:
             if self.config.max_log_lines > 0:
                 trim_request_log(self.config.log_path, max_lines=self.config.max_log_lines)
 
+            # Snapshot file signature and pending sample count BEFORE reading the log
+            # so predictions appended concurrently during run_drift_check are never skipped.
+            sig_before_read = self._current_signature()
+            with self._counter_lock:
+                consumed_samples = self._pending_samples
+
             report = run_drift_check(
                 reference_path=self.config.reference_path,
                 log_path=self.config.log_path,
@@ -282,10 +288,10 @@ class AutoDriftMonitor:
             )
 
             self._latest_report = report
-            self._last_sig = self._current_signature()
+            self._last_sig = sig_before_read
             self._last_check_monotonic = time.monotonic()
             with self._counter_lock:
-                self._pending_samples = 0
+                self._pending_samples = max(0, self._pending_samples - consumed_samples)
 
             self._emit_event(trigger, str(report.get("status", "ok")))
             if self._on_report is not None:
