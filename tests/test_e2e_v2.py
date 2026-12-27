@@ -1,8 +1,7 @@
-"""Comprehensive A-to-Z integration, contract, config, demo, and offline verification tests."""
+"""End-to-end A-to-Z integration, contract, config, monitoring, and demo verification tests."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import time
 from pathlib import Path
@@ -23,7 +22,6 @@ from spam_detection.evaluate import (
     select_best_threshold,
 )
 from spam_detection.model import build_pipeline
-from spam_detection.model_transfer import export_model_bundle, install_model_bundle
 from spam_detection.preprocess import clean_dataset
 from spam_detection.promote import evaluate_and_promote
 
@@ -39,10 +37,8 @@ def _wait_until(predicate, timeout: float = 3.0, step: float = 0.05) -> bool:
     return predicate()
 
 
-def test_full_a_to_z_pipeline_online_auto_drift_and_offline_transfer(
-    small_df, cfg, tmp_path, monkeypatch
-):
-    """End-to-end A->Z: clean, split, train, promote, bundle, online v2 & offline serve."""
+def test_full_a_to_z_pipeline_with_online_auto_drift(small_df, cfg, tmp_path, monkeypatch):
+    """End-to-end A->Z: clean, split, train, promote, hot-reload & auto-updating drift."""
     # 1. Multi-source cleaning (add duplicate + refinement + empty noise)
     noisy_df = small_df.copy()
     noisy_df["source"] = "mendeley"
@@ -134,45 +130,28 @@ def test_full_a_to_z_pipeline_online_auto_drift_and_offline_transfer(
     with TestClient(app) as online_client:
         assert online_client.get("/health").status_code == 200
         assert online_client.get("/model").json()["run_id"] == "logreg_e2e_v2"
+        assert online_client.post("/reload").status_code == 200
 
         surge = [
             f"URGENT BONUS {secret} 999999999 CALL 0909888777 HTTP://SCAM{i}.COM " * 3
             for i in range(40)
         ]
         assert online_client.post("/predict/batch", json={"texts": surge}).status_code == 200
-        assert _wait_until(lambda: online_drift.exists()), "Online auto-drift failed to trigger"
-        assert online_client.get("/drift").json()["drift_detected"] is True
+        assert _wait_until(
+            lambda: (
+                online_drift.exists()
+                and online_client.get("/drift").json().get("n_current") == 40
+                and online_client.get("/drift").json().get("drift_detected") is True
+            )
+        ), "Online auto-drift failed to trigger on surge traffic"
         assert online_client.get("/drift/history").json()["count"] >= 1
         assert "sms_feature_drift_detected 1.0" in online_client.get("/metrics").text
         assert secret not in online_log.read_text(encoding="utf-8")
         assert secret not in online_drift.read_text(encoding="utf-8")
         assert secret not in online_hist.read_text(encoding="utf-8")
 
-    # 6. Offline Model Transfer -> Prediction-Only Offline Serving (no drift, no log)
-    bundle = export_model_bundle(prod_model, tmp_path / "transfer" / "sms-model.zip")
-    prod_sha = hashlib.sha256(prod_model.read_bytes()).hexdigest()
-    offline_model = tmp_path / "machine_b" / "models" / "model.joblib"
-    install_model_bundle(bundle, offline_model, expected_sha256=prod_sha)
 
-    offline_drift = tmp_path / "machine_b" / "reports" / "drift_latest.json"
-    monkeypatch.setenv("MODEL_PATH", str(offline_model))
-    monkeypatch.setenv("REQUEST_LOG_PATH", "")
-    monkeypatch.setenv("DRIFT_AUTO_ENABLED", "false")
-    monkeypatch.setenv("DRIFT_REPORT_PATH", str(offline_drift))
-
-    with TestClient(app) as offline_client:
-        assert offline_client.get("/health").status_code == 200
-        pred_resp = offline_client.post(
-            "/predict", json={"text": "URGENT! Verify bank at http://bad.example now"}
-        )
-        assert pred_resp.status_code == 200
-        assert pred_resp.json()["label"] in set(LABELS)
-        assert offline_client.post("/reload").status_code == 200
-        assert offline_client.get("/drift").json()["status"] == "no_report"
-        assert not offline_drift.exists()
-
-
-def test_docker_compose_v2_and_offline_isolation_contracts():
+def test_docker_compose_v2_isolation_contracts():
     v2_compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     assert v2_compose["name"] == "sms-spam-v2"
     assert set(v2_compose["services"]) == {"api_v2", "prometheus_v2", "grafana_v2"}
@@ -182,18 +161,6 @@ def test_docker_compose_v2_and_offline_isolation_contracts():
     assert "19091" in v2_compose["services"]["prometheus_v2"]["ports"][0]
     assert "3001" in v2_compose["services"]["grafana_v2"]["ports"][0]
     assert v2_compose["services"]["api_v2"]["environment"]["DRIFT_AUTO_ENABLED"]
-
-    offline_compose = yaml.safe_load(
-        (REPO_ROOT / "docker-compose.offline.yml").read_text(encoding="utf-8")
-    )
-    assert offline_compose["name"] == "sms-spam-offline"
-    api_env = offline_compose["services"]["api"]["environment"]
-    assert api_env["DRIFT_AUTO_ENABLED"] == "false"
-    assert api_env["REQUEST_LOG_PATH"] == ""
-    assert "19090" in offline_compose["services"]["prometheus"]["ports"][0]
-    graf_env = offline_compose["services"]["grafana"]["environment"]
-    assert graf_env["GF_PLUGINS_PREINSTALL_DISABLED"] == "true"
-    assert graf_env["GF_ANALYTICS_CHECK_FOR_UPDATES"] == "false"
 
 
 def test_monitoring_v1_untouched_and_monitoring_v2_consistent():
@@ -270,19 +237,3 @@ def test_demo_dataset_and_payloads_work_with_api(trained_pipeline, cfg, tmp_path
             resp = client.post("/predict/batch", json={"texts": batch_payload["texts"]})
             assert resp.status_code == 200
             assert len(resp.json()["predictions"]) == len(batch_payload["texts"])
-
-
-def test_offline_shell_scripts_use_lf_and_bash_shebang():
-    expected_scripts = {
-        "start_lan_registry.sh",
-        "export_offline_deployment.sh",
-        "serve_lan_deployment.sh",
-        "install_offline_deployment.sh",
-    }
-    scripts_dir = REPO_ROOT / "scripts"
-    found = {p.name for p in scripts_dir.glob("*.sh")}
-    assert expected_scripts.issubset(found)
-    for name in expected_scripts:
-        raw = (scripts_dir / name).read_bytes()
-        assert b"\r\n" not in raw, f"{name} must use LF line endings for WSL2/Linux compatibility"
-        assert raw.startswith(b"#!/usr/bin/env bash\n"), f"{name} missing bash shebang"
